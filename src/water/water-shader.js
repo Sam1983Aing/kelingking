@@ -284,6 +284,7 @@ Surf surfAt(vec2 p, vec4 d) {
 // White water at the rock where the foam simulation does not reach: a band at the foot that
 // pulses with the swell, wider where the rock faces it.
 float rockFoamBand(vec2 p, vec4 d, vec4 c) {
+  if (c.r >= 110.0 || c.a <= 0.0) return 0.0;
   float pulse = exp(-pow(fract(uTime / uPeriod + vnoise(p * 0.02) * 1.3) - 0.15, 2.0) / 0.06);
   float exposed = c.g;
   float width = 4.0 + 26.0 * exposed + 10.0 * vnoise(p * 0.04);
@@ -1092,6 +1093,22 @@ void main() {
   // lace reads as a web on the water rather than paint on it).
   float thinFilm = mix(mix(0.38, 0.6, smoothstep(0.01, 0.08, fp)), 1.0, max(fresh, smoothstep(0.35, 0.85, amount)));
   float fo = foam * thinFilm;
+  // Collision foam breaks into rafts as it leaves the rock. The simulation already
+  // stores the integrated drift, so these shapes stay with the outgoing surge.
+  if (simW > 0.01 && sim.r > 0.018 && cd.a > 0.1 && cd.r < 48.0) {
+    vec2 drift = p - travel;
+    vec2 q = vec2(dot(drift, vec2(-0.86, 0.51)), dot(drift, vec2(-0.51, -0.86)));
+    float driftAge = 1.0 - smoothstep(0.2, 0.72, sim.r);
+    q *= mix(vec2(0.68, 0.74), vec2(0.32, 0.77), driftAge);
+    float body = 0.6 * vnoise(q * 0.50 + 7.2) + 0.4 * vnoise(q * 1.11 + 4.8);
+    float mass = clamp(0.10 + 0.60 * sqrt(sim.r) + 0.75 * (body - 0.46), 0.0, 0.93);
+    float fringe = tornFoam(q, max(length(fwidth(q)), 0.005), mass);
+    float clear = smoothstep(0.22, 0.58, body + 0.28 * sim.r);
+    float coverage = fringe * clear * smoothstep(0.028, 0.29, sim.r)
+                   * (0.43 + 0.49 * smoothstep(0.10, 0.60, sim.r));
+    float shelf = cd.a * (1.0 - smoothstep(32.0, 48.0, cd.r)) * simW * (1.0 - sf.sheet);
+    fo = mix(fo, max(fo * (0.54 + 0.36 * clear), coverage), shelf);
+  }
   if (d.b > 0.001 && sf.sheet < 0.999 && abs(sf.vph) < 0.22) {
     // Pull air streaks down the moving swell, in coordinates relative to its crest.
     float spill = smoothstep(0.16, 0.48, sf.tau) * (1.0 - smoothstep(0.74, 1.02, sf.tau));
