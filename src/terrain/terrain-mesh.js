@@ -5,6 +5,7 @@
 // atmosphere (src/sky/), and the haze with distance added on top.
 
 import * as THREE from 'three';
+import { makeTerrainPasses } from './terrain-draw-ranges.js';
 import { TERRAIN_PARS, TERRAIN_COLOR, TERRAIN_NORMAL, TERRAIN_LABEL, TERRAIN_BOUNCE } from './terrain-shader.js';
 import { SURFACES, surfaceGains, WET_SAND } from './surfaces.js';
 import { STRATA, SHADOW_ROWS, buildStrata } from './strata.js';
@@ -120,7 +121,7 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
         vAp = vec4(0.0, 0.0, 0.0, 1.0);
         if (gl_Position.w > 0.0 && all(lessThan(abs(gl_Position.xy), vec2(1.3 * gl_Position.w)))) aerialVertex(vWorldPos);`)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWorldNormal = normalize(mat3(modelMatrix) * objectNormal);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRock = aRock;\nvHorizon = vec3(aHorizon.x, aHorizon.yz * 2.0 - 1.0);\nvFoot = aHorizon.w * 8.0;'));
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRock = aRock;\nvHorizon = vec3(aHorizon.x, aHorizon.yz * 2.0 - 1.0);\nfloat facingLength2 = dot(vHorizon.yz, vHorizon.yz);\nvFoot = (facingLength2 > 0.16 && facingLength2 < 0.36) ? -1.0 : aHorizon.w * 8.0;'));
     shader.fragmentShader = patchAll(shader.fragmentShader, (s) => s
       .replace('#include <common>', '#include <common>\n' + SKY_PARS + AERIAL_FRAG_PACKED + CLOUD_SHADOW_GLSL + TERRAIN_PARS)
       .replace('#include <color_fragment>', TERRAIN_COLOR)
@@ -142,13 +143,7 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
   };
 
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
-  mesh.frustumCulled = false;
-  // Depth-only pass first, so the expensive shader runs once per pixel, only for the ground
-  // you actually see (cliffs hide a lot of plateau from most views).
-  const prepass = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
-  prepass.frustumCulled = false;
-  prepass.renderOrder = -2;
-  mesh.add(prepass);
+  const setDrawGeometry = makeTerrainPasses(mesh);
 
   function update(hf) {
     const { positions, normals, index, rock, horizon } = hf.mesh;
@@ -159,9 +154,7 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
     g.setAttribute('aHorizon', new THREE.BufferAttribute(horizon, 4, true));
     g.setIndex(new THREE.BufferAttribute(index, 1));
     g.userData.gridTris = hf.mesh.gridTris;   // the ground grid's triangles come first, then the faces
-    mesh.geometry.dispose();
-    mesh.geometry = g;
-    prepass.geometry = g;
+    setDrawGeometry(g);
   }
 
   function setSurfaces(t) {

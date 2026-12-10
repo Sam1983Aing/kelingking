@@ -329,7 +329,8 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   float su = (bc - STRATA_Z0) / STRATA_SPAN;
   vec2 sdx = vec2(dFdx(su), 0.0), sdy = vec2(dFdy(su), 0.0);
   float fpz = max(abs(sdx.x), abs(sdy.x)) * STRATA_SPAN;   // pixel footprint up the stack (m)
-  float wallF = 1.0 - smoothstep(0.35, 0.72, abs(up));       // how much this is a face (not a floor or a ceiling)
+  bool fallenBlock = vFoot < 0.0;
+  float wallF = fallenBlock ? 0.0 : 1.0 - smoothstep(0.35, 0.72, abs(up));       // how much this is a face (not a floor or a ceiling)
   vec4 SA = vec4(0.0, 0.0, 1.0, 0.5), SB = vec4(0.0, 0.5, 0.0, 0.0);
 #ifndef SKIP_STRATA
   if (wallF > 0.01) {
@@ -448,6 +449,13 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   float lowLedge = smoothstep(0.5, 0.9, length(vHorizon.yz)) * (1.0 - smoothstep(16.0, 32.0, h));
   veg *= 1.0 - max(lowLedge, 0.85 * sandZone * wallF * (1.0 - smoothstep(uBeachTop + 5.0, uBeachTop + 12.0, h)));
   veg *= 1.0 - sand;
+  // A detached slab exposes the limestone even on its upward-facing fracture.
+  if (fallenBlock) {
+    sand = 0.0;
+    veg = 0.0;
+    tBanked = 0.0;
+    footDust *= 0.2;
+  }
   tSandW = sand;
   tVegW = veg;
 

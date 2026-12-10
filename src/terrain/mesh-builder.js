@@ -22,6 +22,7 @@
 
 import { buildStrata, strataWarp, strataStrength, coarseAt } from './strata.js';
 import { signedDistance } from './heightfield.js';
+import { appendRockfall, packRockfallHorizon } from './rockfall.js';
 import { sandRelief } from './sand-relief.js';
 
 export function buildTerrainMesh(hf, layout, M) {
@@ -591,7 +592,7 @@ export function buildTerrainMesh(hf, layout, M) {
   }
   // A shallow deposited bank seats the beach against the actual carved toe.
   // Use the final rock contour, not the uncarved heightfield's displaced edge.
-  const toeHash = new Map();
+  const toeHash = new Map(), toes = [];
   for (const cols of bands.strips) {
     let previous = null;
     for (const col of cols) {
@@ -606,6 +607,7 @@ export function buildTerrainMesh(hf, layout, M) {
       const h = sandHeightAt(bands.pos[a], -bands.pos[a + 2]) + 0.65;
       const u = Math.min(Math.max((h - bands.pos[a + 1]) / Math.max(bands.pos[b + 1] - bands.pos[a + 1], 1e-5), 0), 1);
       const point = [lerp(bands.pos[a], bands.pos[b], u), -lerp(bands.pos[a + 2], bands.pos[b + 2], u)];
+      toes.push({ x: point[0], y: point[1], col });
       if (previous && Math.hypot(point[0] - previous[0], point[1] - previous[1]) < 8) {
         const key = hashKey((point[0] + previous[0]) / 2, (point[1] + previous[1]) / 2);
         if (!toeHash.has(key)) toeHash.set(key, []);
@@ -770,6 +772,7 @@ export function buildTerrainMesh(hf, layout, M) {
   const gridIdx = gridIndex(M, pos, cfg.cull, cover, beachCover, floorWeight, floorVertex, fineCells, fineCount, fineVertex, stitchCenter);
 
   // Both into one mesh: the grid first, the strips after it.
+  const rockfall = appendRockfall({ bands, toes, beachHeightAt, route, pos, gridIdx });
   const nb = bands.pos.length / 3;
   const positions = new Float32Array(pos.length + bands.pos.length);
   positions.set(pos); positions.set(bands.pos, pos.length);
@@ -820,6 +823,7 @@ export function buildTerrainMesh(hf, layout, M) {
     rock[o + 2] = Math.round(255 * Math.min(bands.rock[v * 3 + 2] / 32, 1));
     rock[o + 3] = Math.round(255 * Math.min(Math.max(bands.lit[v], 0), 1));
   }
+  packRockfallHorizon(bands, rockfall.runs, horizon, M * M);
   const bandIdx = [];
   const base = M * M;
   for (let t = 0; t < bands.idx.length; t += 3) {
