@@ -304,6 +304,26 @@ export function buildTerrainMesh(hf, layout, M) {
           bands.pos[v + 2] = lerp(bands.pos[v + 2], z - col.gy * recess, w);
         }
       }
+      // Cut the beach-facing wall inside the established coastal outline.
+      // Work on the final strip after the corner smoothing and before its normal
+      // and overhang horizon are measured, so the ledges cast their own shade.
+      for (const col of cols) {
+        const face = col.P.feat;
+        const weight = face.onSand * face.wall * col.fade;
+        if (weight < 0.02) continue;
+        for (let row = 1; row < col.R - 1; row++) {
+          const vertex = col.first + row, v = vertex * 3;
+          const x = bands.pos[v], h = bands.pos[v + 1], y = -bands.pos[v + 2];
+          if (h < 1.9 || h > 36 || seaContact.has(vertex)) continue;
+          const floor = sandHeightAt(x, y);
+          const support = smooth(floor + 0.25, floor + 1.65, h);
+          const crown = 1 - smooth(Math.min(24, face.hEdge - 8), Math.min(36, face.hEdge - 2), h);
+          const d = brokenBedRelief(col.x, col.y, h) * weight * support * crown * keep(x, y);
+          bands.pos[v] += col.gx * d;
+          bands.pos[v + 2] -= col.gy * d;
+          bands.rock[v + 2] = Math.max(0, bands.rock[v + 2] + d);
+        }
+      }
     }
     const pa = [0, 0, 0], pb = [0, 0, 0];
     for (let k = 0; k < n; k++) {
@@ -926,6 +946,31 @@ function refine(t, h, tooLong, hAt, c = null, cOf = null) {
 }
 
 // ---------------------------------------------------------------- carving
+
+// Bed-scale fractures at the foot, measured in metres. Two oblique joint families
+// terminate beds at different distances along the wall. The notch below an
+// intact slab is deeper than its exposed nose.
+function brokenBedRelief(x, y, h) {
+  const strike = 0.81 * x + 0.59 * y;
+  const cross = 0.59 * x - 0.81 * y;
+  const z = h + strataWarp(x, y);
+  const bed = z / 4.9 + 0.27 * Math.sin(z * 0.31 + 0.7) + 0.045 * Math.sin(strike * 0.051);
+  const unit = Math.floor(bed), v = bed - unit;
+  const along = (strike + 0.19 * h) / 9.7 + 0.27 * Math.sin(strike / 16)
+    + 0.31 * Math.sin(unit * 7.13);
+  const panel = Math.floor(along), u = along - panel;
+  const seed = Math.sin(panel * 37.3 + unit * 71.9 + 2.6);
+  const end = Math.min(u, 1 - u);
+  const bevel = smooth(0.015, 0.14, end);
+  const split = (cross - 0.25 * h) / 16.3 + 0.18 * Math.sin(strike / 22);
+  const fracture = 1 - smooth(0.012, 0.082, Math.abs(split - Math.round(split)));
+  const joint = (1 - bevel) * smooth(0.04, 0.19, v) * (1 - smooth(0.82, 0.99, v));
+  const slab = smooth(0.03, 0.22, v) * (1 - smooth(0.83, 0.99, v)) * bevel;
+  const nose = smooth(0.50, 0.83, v) * (1 - smooth(0.86, 0.99, v));
+  const undercut = Math.exp(-(((v - 0.16) / 0.16) ** 2)) * (0.54 + 0.38 * seed);
+  return slab * (0.42 * seed + 0.23 * (u - 0.5) - 0.72 * nose)
+    + bevel * undercut + 0.74 * joint + 0.52 * fracture * slab;
+}
 
 // Horizontal offsets into the rock (positive = inland) for points on a profile.
 export function makeCarver(hf, layout, sample) {

@@ -443,7 +443,10 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   // (v7: no longer painted. The plants on the ledges are real now, src/veg/scatter.js.)
   veg *= 1.0 - smoothstep(0.6, 2.5, carveM);   // nothing grows under an overhang
   veg *= smoothstep(5.0, 11.0, h + (n1 - 0.5) * 6.0);   // salt spray keeps the foot bare
-  veg *= 1.0 - 0.85 * sandZone * wallF * (1.0 - smoothstep(uBeachTop + 5.0, uBeachTop + 12.0, h));
+  // Spray and falling rock keep newly exposed lower ledges bare. The face
+  // strip's outward axis identifies rock even when a shelf points straight up.
+  float lowLedge = smoothstep(0.5, 0.9, length(vHorizon.yz)) * (1.0 - smoothstep(16.0, 32.0, h));
+  veg *= 1.0 - max(lowLedge, 0.85 * sandZone * wallF * (1.0 - smoothstep(uBeachTop + 5.0, uBeachTop + 12.0, h)));
   veg *= 1.0 - sand;
   tSandW = sand;
   tVegW = veg;
