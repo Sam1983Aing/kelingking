@@ -11,3 +11,7 @@ kelingking-local.html
 
 # Raw chat histories behind the teaching pack: local only, never published.
 teach/_history*.md
+
+# Third party skill files copied in for Codex (see codex/skills/SOURCE.md), and the look-target picture.
+codex/skills/
+codex/target/

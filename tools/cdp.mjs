@@ -3,9 +3,10 @@
 //   await page.eval('1 + 1'); await b.close();
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { guardChrome } from './chrome-guard.mjs';
 
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
@@ -18,13 +19,15 @@ for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) 
   process.on(sig, () => process.exit(code));
 }
 
-export async function launch() {
+// timeout: a run that hangs is shut down after this long (Chrome with it).
+export async function launch({ timeout = 45 * 60 * 1000 } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'kelingking-cdp-'));
   const chrome = spawn(CHROME, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-    '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
+    '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
     '--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=metal', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const guard = guardChrome(chrome, profile, { timeout });
   live.add(chrome);
   chrome.on('exit', () => live.delete(chrome));
   const wsUrl = await new Promise((resolve, reject) => {
@@ -90,8 +93,7 @@ export async function launch() {
     },
     close() {
       ws.close();
-      chrome.kill();
-      setTimeout(() => { try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch {} }, 800);
+      guard.close();
     },
   };
 }

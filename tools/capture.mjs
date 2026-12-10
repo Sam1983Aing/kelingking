@@ -28,6 +28,7 @@ import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { guardChrome } from './chrome-guard.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -50,9 +51,10 @@ const benchResults = {};
 const profile = mkdtempSync(join(tmpdir(), 'kelingking-cap-'));
 const chrome = spawn(CHROME, [
   '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-  '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
+  '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
   '--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=metal', 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
+const guard = guardChrome(chrome, profile, { timeout: 45 * 60 * 1000 });
 
 const wsUrl = await new Promise((resolve, reject) => {
   let buf = '';
@@ -235,9 +237,7 @@ try {
   if (flag('bench') && flag('out')) writeFileSync(join(OUTDIR, 'bench.json'), JSON.stringify(benchResults, null, 2) + '\n');
 } finally {
   ws.close();
-  chrome.kill();
-  // Chrome can still be writing to its profile for a moment after being killed.
-  setTimeout(() => { try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch {} }, 800);
+  guard.close();
 }
 
 // Aspect ratio of a JPEG from its SOF header, without decoding it.
