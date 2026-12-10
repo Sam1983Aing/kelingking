@@ -3309,3 +3309,11 @@ soften at reduced resolution; distant impostors retain discrete baked directions
 existing coverage treatment. This fixes the reported near-foliage breakup without claiming
 infinite detail or adding a temporal post-processing pass. Own-render evidence is in
 `docs/gallery/v34`; raw PNG buffers and clips remain local in `captures/v34/`.
+
+## V35 stage 1 · Water
+
+Sam approved round 9 after about 2 hours 3 minutes of water work on December 10, 2026, and authorized this version as the cliff-stage starting point. The blind reviewer preferred it to V34 in all nine water views, with scores from 6 to 7.5 against the brief's target of 8. The handoff tag records that visual approval.
+
+The MengTo water skill at `05c9baf` supplied the sun glitter, horizon-safe reflections, thin-crest transmission and cellular foam. Crossed wind ripples break up the sunset path. Spent foam drifts off the rocks, the shallow sheet reflects the cliff, and spray clears the skyline at the lip. Its motion and eight-second breaker timing are repeatable. All 33 samples of the original breaker solver matched V34. All nine water captures and the clip reported zero console errors. The separate hero gallery emitted texture-unit warnings on the capture GPU.
+
+The [stage report](../v35/1-water/REPORT.md) has the paired captures, timings and remaining issues. The clearest residuals are the straight wet edge in the beach view and block-shaped foam in the close-up.
