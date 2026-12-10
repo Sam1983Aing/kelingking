@@ -375,15 +375,7 @@ void main() {
   // in front, not at the dark horizon the sea's model assumes for other waves.
   float downR = smoothstep(0.0, -0.25, reflect(-V, N).y);
   refl = mix(refl, under * 1.6 + uSkyIrr / PI * 0.15, downR);
-  float rough = clamp(sqrt(0.0025 + oc.z) + fp * 0.002, mix(0.05, 0.11, stretched), 0.6);
-  float a2 = rough * rough;
-  vec3 Hh = normalize(V + L);
-  float NoH = max(dot(N, Hh), 0.0), NoL = max(dot(N, L), 0.0);
-  float D = a2 / (PI * pow(NoH * NoH * (a2 - 1.0) + 1.0, 2.0));
-  float Fs = 0.02 + 0.98 * pow(1.0 - max(dot(Hh, V), 0.0), 5.0);
-  float k = rough * 0.5;
-  float G = (NoL / (NoL * (1.0 - k) + k)) * (NoV / (NoV * (1.0 - k) + k));
-  vec3 spec = uSunIrr * shadow * D * Fs * G / (4.0 * NoV + 1e-4);
+  vec3 spec = uSunIrr * shadow * sunGlitter(N, V, L, oc.z + stretched * 0.0007);
   vec3 col = under * (1.0 - F) + refl * F + spec;
   // Sunlight through the thin top of the wave: the same as the sea's (water-shader.js), so
   // the ribbon and the sea look alike where they have the same shape.

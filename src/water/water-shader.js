@@ -588,6 +588,18 @@ vec4 oceanSurface(vec2 p, vec4 sw) {
   return vec4(s, v, foam);
 }
 
+// The sun's resolved core, near halo and broad sheen have different angular widths.
+// Convolve each lobe with the missing slope variance and preserve its integrated energy.
+float sunGlitter(vec3 N, vec3 V, vec3 L, float variance) {
+  float alignment = clamp(dot(reflect(-V, N), L), 0.0, 1.0);
+  const vec3 powers = vec3(12.0, 90.0, 1400.0);
+  vec3 filterGain = 1.0 / (1.0 + powers * max(variance, 0.0));
+  vec3 lobes = pow(vec3(alignment), powers * filterGain) * filterGain;
+  float face = smoothstep(0.0, 0.12, dot(N, L)) * smoothstep(0.0, 0.08, dot(N, V));
+  float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+  return face * mix(0.10, 0.33, fresnel) * dot(lobes, vec3(0.06, 1.2, 40.0));
+}
+
 // Reflection of a surface whose waves are partly smaller than the pixel: the pixel sees many
 // little mirrors whose normals spread by 'sub' round the mean N0. Four of them (the corners
 // of that spread, which carry its variance), each weighted by how much of it faces the
@@ -872,16 +884,7 @@ void main() {
   vec3 refl;
   roughReflect(N, V, sub, F, refl);
 
-  float rough = clamp(sqrt(0.0025 + oc.z) + fp * 0.002, 0.05, 0.6);
-  float a2 = rough * rough;
-  vec3 Hh = normalize(V + L);
-  float NoH = max(dot(N, Hh), 0.0);
-  float NoL = max(dot(N, L), 0.0);
-  float D = a2 / (PI * pow(NoH * NoH * (a2 - 1.0) + 1.0, 2.0));
-  float Fs = 0.02 + 0.98 * pow(1.0 - max(dot(Hh, V), 0.0), 5.0);
-  float k = rough * 0.5;
-  float G = (NoL / (NoL * (1.0 - k) + k)) * (NoV / (NoV * (1.0 - k) + k));
-  vec3 spec = uSunIrr * shadow * D * Fs * G / (4.0 * NoV + 1e-4);
+  vec3 spec = uSunIrr * shadow * sunGlitter(N, V, L, oc.z + sf.sheet * 0.0009);
 
   // (v9) Under foam the water is milky: bubbles carried down by the break hang in the top
   // metre and scatter light back up, white, so the water round the lace is pale and hazy, and
