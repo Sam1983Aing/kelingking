@@ -337,20 +337,17 @@ float cells4(vec2 p, float t) {
 }
 
 // Tear a layer of foam into bubbles. Coordinates are in large-cell widths.
+uniform sampler2D uBubbleAtlas;
 float tornFoam(vec2 q, float footprint, float mass) {
-  vec2 bend = vec2(vnoise(q * 0.58), vnoise(q * 0.58 + 7.3)) - 0.5;
-  vec2 w = q + 1.36 * bend;
-  float body = vnoise(w * 0.43 + 2.9);
-  float wall = 1.0 - smoothstep(0.02, 0.38, cells4(w, uTime * 0.11));
-  float fine = 1.0 - smoothstep(0.06, 0.26, footprint);
-  float small = fine > 0.0 ? 1.0 - smoothstep(0.01, 0.30, cells4(w * 3.7 + 11.0, uTime * 0.13)) : 0.25;
-  float gaps = smoothstep(0.24, 0.68, vnoise(w * 2.35 + 19.2));
-  float lattice = max(wall * mix(0.32, 1.0, gaps), mix(0.25, small, fine) * 0.82);
-  float pattern = 0.51 * lattice + 0.57 * body + 0.14 * vnoise(w * 1.6 + 9.2);
-  float signedCover = 0.88 * pattern + 1.22 * mass - 1.0;
-  float aa = clamp(fwidth(signedCover), 0.035, 0.18);
-  float cover = smoothstep(-aa, aa, signedCover);
-  return mix(cover, mass * mass, smoothstep(0.22, 0.6, footprint));
+  if (footprint >= 0.60) return mass * mass;
+  // Break up the boundary of each raft with filtered coarse and fine bubble walls.
+  vec2 drift = vec2(vnoise(q * 0.19 + uTime * 0.036), vnoise(q * 0.19 + 6.7 - uTime * 0.029));
+  vec4 bubble = texture(uBubbleAtlas, (q + drift * 1.47) / 32.0);
+  float lattice = max(bubble.r, bubble.g * (1.0 - 0.44 * smoothstep(0.08, 0.27, footprint)));
+  float density = 0.54 * lattice + 0.64 * bubble.b + 0.08 * bubble.a;
+  float level = 0.89 * density + 1.28 * mass - 1.0;
+  float aa = clamp(fwidth(level), 0.036, 0.19);
+  return mix(smoothstep(-aa, aa, level), mass * mass, smoothstep(0.22, 0.60, footprint));
 }
 
 float caustics(vec2 p, float t) {
@@ -541,7 +538,9 @@ Under underLight(vec2 p, vec4 d, vec3 world, vec3 N, vec3 V, float fp, float sha
     float fringe = vnoise(tide * vec2(0.072, 0.183) + 4.5);
     float front = d.a * 0.86 + 0.68 * (billow - 0.5) + 0.16 * (fringe - 0.5);
     float lobes = smoothstep(0.20, 0.61, front);
-    plume = uMurk * lobes * mix(0.21, 0.57, smoothstep(0.28, 0.74, billow));
+    // Silt settles away from the shelf. The suspended rim catches light at the inland edge.
+    float shelf = 1.0 - smoothstep(12.0, 39.0, depth0);
+    plume = uMurk * lobes * mix(0.26, 1.0, shelf) * mix(0.16, 0.54, smoothstep(0.28, 0.74, billow));
   }
   // Coarse sand churned up in the surf (beige: the grains absorb some blue) and the fine
   // silt of the plumes (white: it only scatters).
@@ -568,7 +567,7 @@ Under underLight(vec2 p, vec4 d, vec3 world, vec3 N, vec3 V, float fp, float sha
     float ledge = 0.61 * vnoise(bed * 0.045 + 4.0) + 0.25 * vnoise(bed * 0.114 + 7.7)
                 + 0.14 * vnoise(bed * 0.36 + 2.8);
     float reefZone = smoothstep(2.0, 5.8, depth) * (1.0 - smoothstep(14.0, 25.0, depth));
-    reef = max(reef, smoothstep(0.43, 0.67, ledge) * reefZone * 0.79);
+    reef = max(reef, smoothstep(0.48, 0.66, ledge) * reefZone * 0.72);
   }
   vec3 bedAlbedo = mix(uSandAlbedo, uReefAlbedo, reef);
   float causFade = exp(-depth / 4.0) * (1.0 - reef * 0.6) * smoothstep(0.5, 0.08, fp) * (1.0 - clamp(sed * 3.0, 0.0, 1.0));
@@ -632,15 +631,24 @@ vec4 oceanSurface(vec2 p, vec4 sw, float waterDepth) {
   // so mip filtering averages individual Fourier modes across the pixel footprint.
   // Rotate the gradients back into east/north before adding the two wave trains.
   const mat2 crossWind = mat2(0.78, 0.626, -0.626, 0.78);
-  vec2 windCoord = crossWind * p;
+  // A slow cross-current bends the short-wave trains across the fetch.
+  // Its gradient rotates the FFT slopes back into the surface coordinates.
+  vec2 s1 = vec2(0.071, 0.047), s2 = vec2(-0.044, 0.115);
+  vec2 phase = vec2(dot(p, s1), dot(p, s2)) + uTime * vec2(0.075, -0.051);
+  vec2 drift = vec2(2.9, 1.45);
+  vec2 windCoord = crossWind * p + drift * sin(phase);
+  vec2 deriv = drift * cos(phase);
+  mat2 localWind = crossWind + mat2(deriv.x * s1.x, deriv.y * s2.x,
+                                   deriv.x * s1.y, deriv.y * s2.y);
   vec4 shortBand = texture(uOceanB[3], windCoord / (uOceanL.w * 1.6) + vec2(0.29, 0.41));
   vec4 longBand = texture(uOceanB[1], windCoord / (uOceanL.y * 0.62) + vec2(0.63, 0.21));
   float windWater = smoothstep(0.10, 0.92, waterDepth) * smoothstep(0.05, 0.80, sw.z);
   vec2 gains = vec2(2.10 * ruffle, 1.14 * mix(1.0, ruffle, 0.6)) * windWater;
-  s += transpose(crossWind) * (shortBand.xy * gains.x + longBand.xy * gains.y);
+  s += transpose(localWind) * (shortBand.xy * gains.x + longBand.xy * gains.y);
   vec2 missing = max(vec2(shortBand.z - dot(shortBand.xy, shortBand.xy),
                           longBand.z - dot(longBand.xy, longBand.xy)), vec2(0.0));
-  v += dot(gains * gains, missing);
+  float localPower = 0.5 * (dot(localWind[0], localWind[0]) + dot(localWind[1], localWind[1]));
+  v += localPower * dot(gains * gains, missing);
   return vec4(s, v, foam);
 }
 

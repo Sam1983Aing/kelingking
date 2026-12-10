@@ -8,6 +8,7 @@ import { createSurfSim } from './surf-sim.js';
 import { createSwashMap } from './swash-map.js';
 import { createBreaker } from './breaker.js';
 import { createSpray } from './spray.js';
+import { createFoamTexture } from './foam-texture.js';
 
 export function createWater(renderer, atmosphereUniforms = {}, gradeUniforms = {}, oceanOpts = {}, simOpts = {}) {
   const params = {
@@ -23,15 +24,15 @@ export function createWater(renderer, atmosphereUniforms = {}, gradeUniforms = {
     murk: 1.0,
     // Water optics per metre, roughly pure sea water at 610, 550 and 465 nm plus a little
     // plankton: red is gone within a few metres, blue carries.
-    absorb: [0.30, 0.06, 0.04],
-    backscatter: [0.004, 0.0045, 0.0085],
+    absorb: [0.38, 0.057, 0.032],
+    backscatter: [0.0017, 0.00355, 0.0117],
     gordonF: 0.3,
     // Suspended sand, per unit: backscatters (0.15 makes the milky turquoise of the plumes in
     // the drone photo), and the coarse sand in the surf absorbs a little blue.
     sedAbsorb: [0.02, 0.04, 0.08],
     sedBack: 0.1,
-    sandAlbedo: '#8f9894',
-    reefAlbedo: '#2a3a2c',
+    sandAlbedo: '#a9afb0',
+    reefAlbedo: '#354746',
     // Gusts: patch size (m), drift (m/s east, north), strength 0..1.
     gustSize: 380, gustDrift: [-3, 1.5], gust: 0.8,
     reflSpread: 0.7, waveMask: 0.5,
@@ -77,6 +78,7 @@ export function createWater(renderer, atmosphereUniforms = {}, gradeUniforms = {
   ]);
   // The ocean's textures are swapped every update, so share its uniform objects.
   Object.assign(uniforms, ocean.uniforms);
+  uniforms.uBubbleAtlas = { value: createFoamTexture() };
   // The sea's vertex shader takes only the three coarse displacement cascades (see uOceanV).
   const ov = [];
   uniforms.uOceanV = { get value() { const a = ocean.uniforms.uOceanA.value; for (let i = 0; i < 3; i++) ov[i] = a[i]; ov.length = 3; return ov; } };
@@ -185,7 +187,10 @@ export function createWater(renderer, atmosphereUniforms = {}, gradeUniforms = {
       const half = reach > 0.08 ? Math.min(Math.PI, Math.atan(Math.tan(hHalf) / reach) + 0.2) : Math.PI;
       const n = Math.min(segs, Math.ceil((half / Math.PI) * segs / 2) * 2 + 4);
       const s0 = Math.max(0, Math.floor(segs / 2 - n / 2));
-      g.setDrawRange(s0 * per, Math.min(n, segs - s0) * per);
+      const block = g.userData.tileSegments;
+      const first = Math.floor(s0 / block) * block;
+      const last = Math.min(segs, Math.ceil((s0 + n) / block) * block);
+      g.setDrawRange(first * per, (last - first) * per);
       // Vertex spacing per metre from the camera, near the camera (radial and around).
       uniforms.uGridK.value = h > 40 ? 0.0138 : 0.0152;
       // The foam simulation moves the ocean along with it (the rock bursts follow the swell).
@@ -221,23 +226,27 @@ export function radialGrid(rings, segments, rMin, rMax, rMid, nearShare) {
       pos[k + 2] = r * Math.sin(a);
     }
   }
-  // Segment by segment (all the rings of one wedge, then the next), so a range of the index
-  // buffer is a wedge of the grid.
+  // Draw six adjacent segments as one strip of small blocks. Reuse their shared
+  // transformed vertices before they leave the GPU cache. Every triangle is the
+  // same as in the segment-ordered grid, including at its periodic seam.
+  const tileSegments = 6;
   const idx = new Uint32Array(rings * segments * 6);
   let n = 0;
-  for (let j = 0; j < segments; j++) {
+  for (let start = 0; start < segments; start += tileSegments) {
+    const end = Math.min(start + tileSegments, segments);
     for (let i = 0; i < rings; i++) {
-      const a = i * segments + j;
-      const b = i * segments + ((j + 1) % segments);
-      const c = a + segments;
-      const d = b + segments;
-      idx[n++] = a; idx[n++] = b; idx[n++] = c;
-      idx[n++] = b; idx[n++] = d; idx[n++] = c;
+      for (let j = start; j < end; j++) {
+        const a = i * segments + j;
+        const b = i * segments + (j + 1) % segments;
+        const c = a + segments, d = b + segments;
+        idx[n++] = a; idx[n++] = b; idx[n++] = c;
+        idx[n++] = b; idx[n++] = d; idx[n++] = c;
+      }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
-  g.userData = { segments, perSegment: rings * 6 };
+  g.userData = { segments, perSegment: rings * 6, tileSegments };
   return g;
 }
