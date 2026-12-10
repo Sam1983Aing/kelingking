@@ -138,6 +138,25 @@ float groundShadow(vec3 P, vec3 N) {
   return over * bakedShadow(Q, 0.3);
 }
 
+uniform highp sampler2DShadow uCliffDepth;
+uniform mat4 uCliffShadowMatrix;
+
+// Sample the sun-facing depth of the real undercuts and fallen blocks. The
+// light's camera covers the beach. Keep the wider terrain horizon beyond it.
+float cliffMeshSun(vec3 p, vec3 n) {
+  float receiving = max(1.0 - smoothstep(6.0, 8.0, vFoot),
+                        smoothstep(0.2, 0.85, length(vHorizon.yz)) * (1.0 - tVegW));
+  if (receiving < 0.001 || p.y > 47.0 || uSunDirW.y < 0.02) return groundShadow(p, n);
+  vec3 biased = p + n * 0.065 + uSunDirW * 0.045;
+  vec3 uvz = (uCliffShadowMatrix * vec4(biased, 1.0)).xyz * 0.5 + 0.5;
+  float edge = min(min(uvz.x, uvz.y), min(1.0 - uvz.x, 1.0 - uvz.y));
+  if (edge <= 0.008 || uvz.z <= 0.0 || uvz.z >= 1.0) return groundShadow(p, n);
+  float coverage = receiving * smoothstep(0.008, 0.024, edge) * (1.0 - smoothstep(32.0, 47.0, p.y));
+  float visible = texture(uCliffDepth, uvz);
+  if (coverage >= 0.999) return visible;
+  return mix(groundShadow(p, n), visible, coverage);
+}
+
 uniform vec3 uBounceAlb[4];   // what the ground below sends back: sea, sand, land (albedo), and rock
 
 // Light bounced up from the ground below and in front of a surface: the sand under the
@@ -917,7 +936,7 @@ export const TERRAIN_COLOR = /* glsl */ `
   float tFp = max(length(fwidth(vWorldPos)), 0.005);
   diffuseColor.rgb = terrainSurface(vWorldPos, tN, tFp);
   // Under the crowns: the sun gets through the gaps, and green through the leaves.
-  tShadow = groundShadow(vWorldPos, tN) * tFineShadow * (1.0 - 0.8 * tCanopy);
+  tShadow = cliffMeshSun(vWorldPos, tN) * tFineShadow * (1.0 - 0.8 * tCanopy);
   // Cloud shadows only reach the island when the clear sky over it is small (main.js sets
   // this); by default the island sits in sun, as on the photo day.
 #ifdef TERRAIN_CLOUDS
@@ -929,6 +948,17 @@ export const TERRAIN_COLOR = /* glsl */ `
 // here, late, from the final normal, so nothing has to be carried through the shader.
 export const TERRAIN_BOUNCE = /* glsl */ `
   reflectedLight.indirectDiffuse += groundBounce(vWorldPos, normalize((vec4(normal, 0.0) * viewMatrix).xyz)) * BRDF_Lambert(material.diffuseColor) * tAO;
+  // The shaded sand at a cliff foot sees limestone across part of its upper
+  // hemisphere. Sun on the open beach lights the recess, then the recess
+  // returns some of that light to the floor. Use the measured toe distance.
+  if (tSandW > 0.5 && vFoot < 7.99 && vWorldPos.y > 1.6) {
+    float d = max(vFoot, 0.0);
+    float wallView = 0.5 * (1.0 - d * inversesqrt(d * d + 36.0));
+    wallView *= 1.0 - smoothstep(5.5, 8.0, d);
+    vec3 openBeach = uSunIrr * max(uSunDirW.y, 0.0) * uBounceAlb[1];
+    vec3 wallExit = uBounceAlb[3] * (openBeach * 0.54 + uSkyUp * 0.85);
+    reflectedLight.indirectDiffuse += wallView * wallExit * BRDF_Lambert(material.diffuseColor) * tAO * tSandW;
+  }
   // Wet sand reflects the sky: a blurred sheen when damp, and a mirror when a film of water
   // still lies on it after the backwash (on the smooth surface: the water fills the dimples).
 #ifdef SKIP_GLOSS

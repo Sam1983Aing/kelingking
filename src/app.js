@@ -45,6 +45,7 @@ import { createClouds } from './sky/clouds.js';
 import { PHOTO_DAY, PHOTO_HOUR, sunAtHour } from './sky/sun.js';
 import { TIME_OF_DAY, lightingPreset } from './sky/time-of-day.js';
 import { createGrade } from './post/grade.js';
+import { createCliffShadow } from './terrain/cliff-shadow.js';
 import { createSunShadow } from './terrain/sun-shadow.js';
 import { loadSurfaceTextures } from './terrain/surface-textures.js';
 import { createVegetation } from './veg/plants.js';
@@ -194,6 +195,9 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   water.spray.uniforms.uSprayDebug.value = +(params.get('sprayDebug') || 0);
 
   const terrain = createTerrain(lightUniforms, grade.uniforms);
+  const cliffShadow = createCliffShadow(renderer);
+  terrain.uniforms.uCliffDepth = { value: cliffShadow.depth };
+  terrain.uniforms.uCliffShadowMatrix = { value: cliffShadow.matrix };
   scene.add(terrain.mesh);
   if (params.get('bounce') === '0') terrain.uniforms.uBounceAlb.value.forEach((v) => v.set(0, 0, 0));
   // Cloud shadows on the island only when clouds can get over it (the ground shader leaves
@@ -426,6 +430,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     if (plants) plants.uniforms.uSunShadow.value = water.uniforms.uSunShadow.value;
     if (shadowDirty && hf) {
       shadowDirty = false;
+      cliffShadow.update(terrain.mesh.geometry, water.uniforms.uSunDir.value);
       water.uniforms.uSunShadow.value = sunShadow.bake(water.uniforms.uData.value, hf.extent, water.uniforms.uSunDir.value, hf.N);
     }
   }

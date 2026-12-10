@@ -13,6 +13,29 @@ const FALLS = [
     [0, 2.85, 3.4, 1.86, 1.29, -19], [2.3, 2.6, 1.38, 0.87, 0.59, 31]] },
 ];
 
+// The coarser debris stays below the five source scars. Sand partly buries
+// each fan. The loose deposit slopes out from the actual carved toe.
+export function cliffFootBank(x, y, distance) {
+  let thickness = 0;
+  for (const fall of FALLS) {
+    const [cx, cy] = fall.at;
+    const parent = fall.blocks[0];
+    const radius = 2.5 + parent[2] * 1.18;
+    const rr = ((x - cx) ** 2 + (y - cy) ** 2) / (radius * radius);
+    if (rr >= 2.25) continue;
+    const extent = 1 - smoothstep(0.08, 2.25, rr);
+    thickness = Math.max(thickness, extent * (0.22 + 0.43 * parent[4]));
+  }
+  const seam = 0.5 + 0.5 * Math.sin(x * 0.256 - y * 0.145 + Math.sin(y * 0.23));
+  const base = (0.32 + 0.57 * seam) * (1 - smoothstep(0, 1.8 + 1.08 * seam, distance));
+  return base + thickness * (1 - smoothstep(0, 3.0 + 2.3 * thickness, distance));
+}
+
+function smoothstep(lo, hi, x) {
+  const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+  return t * t * (3 - 2 * t);
+}
+
 const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
 const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

@@ -22,7 +22,7 @@
 
 import { buildStrata, strataWarp, strataStrength, coarseAt } from './strata.js';
 import { signedDistance } from './heightfield.js';
-import { appendRockfall, packRockfallHorizon } from './rockfall.js';
+import { appendRockfall, cliffFootBank, packRockfallHorizon } from './rockfall.js';
 import { sandRelief } from './sand-relief.js';
 
 export function buildTerrainMesh(hf, layout, M) {
@@ -585,8 +585,14 @@ export function buildTerrainMesh(hf, layout, M) {
     }
     const originalH = h;
     h = lerp(h, sandH, beachFloor);
-    const deposit = sandZone * smooth(0.15, 1.5, originalH - sandH)
-      * (1 - smooth(sandH + 0.15, sandH + 0.8, h));
+    // The part of a fan above the original beach is deposited material too.
+    // Carry its sand cover across the shoulder that faces away from the wall.
+    let sediment = smooth(0.15, 1.5, originalH - sandH);
+    if (beachFloor > 0.05 && sandH > 1.8) {
+      const raised = sandH - sandHeightAt(x, y);
+      sediment = Math.max(sediment, smooth(0.07, 0.34, raised));
+    }
+    const deposit = sandZone * sediment * (1 - smooth(sandH + 0.15, sandH + 0.8, h));
     out[0] = px; out[1] = h; out[2] = -py;
     out[3] = covered; out[4] = contact; out[5] = beachFloor; out[6] = deposit;
   }
@@ -616,15 +622,22 @@ export function buildTerrainMesh(hf, layout, M) {
       previous = point;
     }
   }
+  const toeBounds = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const toe of toes) {
+    toeBounds.x0 = Math.min(toeBounds.x0, toe.x - 7);
+    toeBounds.y0 = Math.min(toeBounds.y0, toe.y - 7);
+    toeBounds.x1 = Math.max(toeBounds.x1, toe.x + 7);
+    toeBounds.y1 = Math.max(toeBounds.y1, toe.y + 7);
+  }
   function beachHeightAt(x, y) {
     const h = sandHeightAt(x, y);
-    if (h < 1.8) return h;
+    if (h < 1.8 || x < toeBounds.x0 || x > toeBounds.x1 || y < toeBounds.y0 || y > toeBounds.y1) return h;
     const path = route?.nearest(x, y, 3);
     const clear = path ? smooth(route.lerpAt(route.w, path) / 2 + 0.25, 2.3, path.d) : 1;
     if (clear < 0.001) return h;
     const ci = Math.floor(x / 2), cj = Math.floor(y / 2);
-    let d2 = 9;
-    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+    let d2 = 36;
+    for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) {
       const segments = toeHash.get((ci + di) * 65536 + cj + dj);
       if (segments) for (const p of segments) {
         const dx = p[2] - p[0], dy = p[3] - p[1];
@@ -632,7 +645,9 @@ export function buildTerrainMesh(hf, layout, M) {
         d2 = Math.min(d2, (x - p[0] - u * dx) ** 2 + (y - p[1] - u * dy) ** 2);
       }
     }
-    return h + clear * 0.95 * Math.exp(-d2 / 2.8) * (1 - smooth(2.2, 3, Math.sqrt(d2)));
+    const distance = Math.sqrt(d2);
+    const fill = distance < 6 ? cliffFootBank(x, y, distance) : 0;
+    return h + clear * smooth(1.8, 2.4, h) * fill;
   }
   // At the strip ends, a thin sand veneer joins the same deposited bank.
   // Its mask is measured against the final bank height, never against the
