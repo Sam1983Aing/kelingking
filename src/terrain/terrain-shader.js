@@ -318,9 +318,9 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   // Triplanar frame.
   triP = P; triDx = dFdx(P); triDy = dFdy(P);
   vec3 Ng = normalize(cross(triDx, triDy));   // the triangle's own normal
-  // Horizontal position along a face, for things that run along it.
-  float wx = abs(N.x), wz = abs(N.z);
-  float along = (wx * P.z - wz * P.x) / max(wx + wz, 1e-3);
+  // A fixed strike in map metres keeps joints and runoff from following the
+  // interpolated normal around every bump in a concave wall.
+  float along = dot(g, vec2(0.81, 0.59));
   // Where this point sits in the stack of beds, and how that changes across the pixel (for
   // explicit texture gradients: the reads below sit inside branches). The beds wander up
   // and down a little along the face, which the mesh (whose beds are a metre across) never
@@ -486,7 +486,7 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
       a.color *= mix(1.0, clamp(lb, 0.55, 1.35), 0.45 * detail);
       a.dn += beds.dn * 0.7 * detail;
       a.ao *= mix(1.0, beds.ao, 0.6 * detail);
-      a.color = mix(a.color, beds.color, ochre * 0.55);
+      a.color *= mix(vec3(1.0), vec3(1.025, 0.985, 0.925), ochre * detail);
     }
 
     // (v10) At arm's length: the layered scan at its own size (1.8 m), and the pitted grain of
@@ -560,33 +560,36 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     float dirt = n2 * 0.65 + streaky * 0.35;
     a.color = mix(a.color, a.color * vec3(0.56, 0.57, 0.58), smoothstep(0.55, 0.72, dirt) * 0.7 * wallF);
     a.color = mix(a.color, a.color * vec3(1.1, 1.0, 0.8), smoothstep(0.6, 0.74, n1 * 0.7 + (1.0 - streaky) * 0.3) * 0.8 * wallF);
-    // Joints: near-vertical cracks every several metres, each one only in some stretches of
-    // its height, a little darker and cut in.
-    if (detail > 0.0) {
-      float ju = along / 7.0 + 0.6 * tn(vec2(h * 0.05, 1.3));
-      float jc = floor(ju);
-      float jx = abs(fract(ju) - 0.2 - 0.6 * th12(vec2(jc, 5.1))) * 7.0;          // metres to the crack
-      float jon = smoothstep(0.45, 0.6, tn(vec2(jc * 3.7, h * 0.08)));
-      float jw = max(0.12, 1.2 * fp);
-      float joint = (1.0 - smoothstep(0.0, jw, jx)) * jon * wallF * detail;
-      a.color *= 1.0 - 0.45 * joint;
-      a.ao *= 1.0 - 0.4 * joint;
+    // Small joints intersect the beds on a fixed geological plane. Their shaded
+    // inner face is paired with a lit lip and vanishes below the pixel footprint.
+    if (detail > 0.01 && wallF > 0.05) {
+      vec2 strike = vec2(0.81, 0.59);
+      float plane = dot(g, strike) + h * 0.19;
+      float u = plane / 7.8;
+      float cell = floor(u);
+      float offset = 0.24 + 0.49 * th12(vec2(cell, 5.1));
+      float chip = tn(vec2(plane * 0.65, h * 1.25)) - 0.5;
+      float gap = (fract(u) - offset) * 7.8 + 0.18 * chip;
+      float portion = smoothstep(0.46, 0.70, tn(vec2(cell * 4.1, bc * 0.26)));
+      float width = 0.032 + 0.12 * portion;
+      float fade = portion * wallF * (1.0 - smoothstep(0.08, 0.32, fp));
+      float core = 1.0 - smoothstep(0.0, width + fp, abs(gap));
+      float edge = smoothstep(0.0, width, abs(gap)) * (1.0 - smoothstep(width, 3.0 * width + fp, abs(gap)));
+      vec3 axis = vec3(strike.x, 0.19, -strike.y);
+      a.dn -= (axis - N * dot(N, axis)) * sign(gap) * edge * fade * 0.45;
+      a.color *= 1.0 - 0.19 * core * fade;
+      a.ao *= 1.0 - 0.23 * core * fade;
     }
 #endif
-    // A dirty grey band along the foot of the walls on the beach, and under the overhangs
-    // the rock stained ochre and brown.
-    float foot = sandZone * (1.0 - smoothstep(uBeachTop + 3.0, uBeachTop + 9.0, h + (n1 - 0.5) * 3.0)) * wallF;
-    a.color = mix(a.color, a.color * vec3(0.66, 0.63, 0.58), foot * 0.6);
-    // Weathering belongs to the bed, including the uncarved gully between face
-    // strips. A carving-attribute threshold stamped orange polygon islands here.
-    float beachWall = sandZone * (1.0 - smoothstep(18.0, 30.0, h));
-    float gully = 1.0 - smoothstep(14.0, 30.0, length(g - vec2(114.0, 294.0)));
-    float under = beachWall * mix(0.38 + 0.62 * smoothstep(0.8, 5.0, carveM), 0.65, gully);
-    // Staining follows runoff and individual beds instead of filling the
-    // entire recess with one orange stripe. Fresh worn patches stay grey-beige.
-    float stain = 0.35 + 0.65 * smoothstep(0.32, 0.7, 0.55 * streaky + 0.3 * n2 + 0.15 * SA.a);
-    under *= mix(1.0, stain, rightFoot);
-    a.color = mix(a.color, a.color * vec3(1.02, 0.78, 0.52), under * 0.75);
+    // Salt-worn limestone retains a light carbonate matrix below the cliff.
+    // Iron follows isolated channels in sheltered rock and collects in recesses.
+    float beachWall = sandZone * (1.0 - smoothstep(19.0, 37.0, h));
+    float seep = smoothstep(0.54, 0.72, streaky * 0.38 + n2 * 0.42 + SA.a * 0.20);
+    float recess = smoothstep(0.4, 4.8, carveM);
+    vec3 chalk = vec3(1.045, 1.010, 0.918);
+    float mineralLight = luma(a.color);
+    a.color = mix(a.color, mineralLight * chalk * 1.13, 0.87 * beachWall);
+    a.color *= mix(vec3(1.0), vec3(0.86, 0.81, 0.72), seep * recess * beachWall);
     // The wave-cut notch and the dark wet band at the waterline, from the wet rock scan.
     if (notch > 0.0) {
       Surf wr = triplanar(L_WET, uTile[L_WET], vec2(0.0));
