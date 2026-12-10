@@ -574,7 +574,7 @@ uniform float uReflSpread;   // scale on the unresolved slope spread used for th
 uniform float uWaveMask;     // what a facet that would reflect below the horizon sees, as a share of the horizon sky
 // The open sea at this pixel: mean slope (xy), the spread of slopes too small to see here
 // (z, from the mipmaps: mean of the squares minus square of the mean), whitecap foam (w).
-vec4 oceanSurface(vec2 p, vec4 sw) {
+vec4 oceanSurface(vec2 p, vec4 sw, float waterDepth) {
   vec4 b0 = texture(uOceanB[0], p / uOceanL.x);
   vec4 b1 = texture(uOceanB[1], p / uOceanL.y);
   vec4 b2 = texture(uOceanB[2], p / uOceanL.z);
@@ -585,6 +585,19 @@ vec4 oceanSurface(vec2 p, vec4 sw) {
           + sw.z * sw.z * max(b2.z - dot(b2.xy, b2.xy), 0.0)
           + sw.w * sw.w * (max(b3.z - dot(b3.xy, b3.xy), 0.0) + uOceanTail);
   float foam = max(b1.w * smoothstep(0.5, 1.0, sw.y), b2.w * 0.5 * smoothstep(0.6, 1.1, sw.z)) + b0.w * sw.x * 0.5;
+  // A crossing set of wind waves. Each FFT texel stores slope and slope-squared,
+  // so mip filtering averages individual Fourier modes across the pixel footprint.
+  // Rotate the gradients back into east/north before adding the two wave trains.
+  const mat2 crossWind = mat2(0.78, 0.626, -0.626, 0.78);
+  vec2 windCoord = crossWind * p;
+  vec4 shortBand = texture(uOceanB[3], windCoord / (uOceanL.w * 1.6) + vec2(0.29, 0.41));
+  vec4 longBand = texture(uOceanB[1], windCoord / (uOceanL.y * 0.62) + vec2(0.63, 0.21));
+  float windWater = smoothstep(0.10, 0.92, waterDepth) * smoothstep(0.05, 0.80, sw.z);
+  vec2 gains = vec2(2.10, 1.14) * windWater;
+  s += transpose(crossWind) * (shortBand.xy * gains.x + longBand.xy * gains.y);
+  vec2 missing = max(vec2(shortBand.z - dot(shortBand.xy, shortBand.xy),
+                          longBand.z - dot(longBand.xy, longBand.xy)), vec2(0.0));
+  v += dot(gains * gains, missing);
   return vec4(s, v, foam);
 }
 
@@ -593,11 +606,11 @@ vec4 oceanSurface(vec2 p, vec4 sw) {
 float sunGlitter(vec3 N, vec3 V, vec3 L, float variance) {
   float alignment = clamp(dot(reflect(-V, N), L), 0.0, 1.0);
   const vec3 powers = vec3(12.0, 90.0, 1400.0);
-  vec3 filterGain = 1.0 / (1.0 + powers * max(variance, 0.0));
+  vec3 filterGain = 1.0 / (1.0 + powers * 0.45 * max(variance, 0.0));
   vec3 lobes = pow(vec3(alignment), powers * filterGain) * filterGain;
   float face = smoothstep(0.0, 0.12, dot(N, L)) * smoothstep(0.0, 0.08, dot(N, V));
   float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
-  return face * mix(0.10, 0.33, fresnel) * dot(lobes, vec3(0.06, 1.2, 40.0));
+  return face * mix(0.085, 0.25, fresnel) * dot(lobes, vec3(0.06, 1.2, 40.0));
 }
 
 // Reflection of a surface whose waves are partly smaller than the pixel: the pixel sees many
@@ -607,14 +620,17 @@ float sunGlitter(vec3 N, vec3 V, vec3 L, float variance) {
 // are seen more and reflect higher sky; ones that would reflect below the horizon see other
 // waves. Tilted in N0's own tangent plane, so it works on a wave's face as on flat sea.
 void roughReflect(vec3 N0, vec3 V, float sub, out float F, out vec3 refl) {
+  // At grazing angles the normal map can tilt the mean facet away from the eye.
+  // Bend it to the visible tangent so the four-sample distribution stays populated.
+  float visible = dot(N0, V);
+  N0 = normalize(N0 + V * max(0.055 - visible, 0.0));
   float NoV = max(dot(N0, V), 1e-3);
   if (sub < 0.015) {
     F = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
     vec3 Rd = reflect(-V, N0);
-    // Match the rough branch as its slope spread fades: below-horizon facets see
-    // masked neighbouring water, not the sky mirrored upward.
+    // Fold a wave-back ray into the sky and retain neighbouring-wave occlusion.
     float seen = smoothstep(-0.05, 0.03, Rd.y);
-    Rd.y = max(Rd.y, 0.01);
+    Rd.y = abs(Rd.y) + 0.002;
     refl = skyRadiance(Rd) * mix(uWaveMask, 1.0, seen);
     return;
   }
@@ -633,8 +649,8 @@ void roughReflect(vec3 N0, vec3 V, float sub, out float F, out vec3 refl) {
     float f = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
     vec3 rd = reflect(-V, n);
     float seen = smoothstep(-0.05, 0.03, rd.y);
-    rd.y = max(rd.y, 0.01);
-    vec3 l = mix(skyRadiance(vec3(rd.x, 0.02, rd.z)) * uWaveMask, skyRadiance(rd), seen);
+    rd.y = abs(rd.y) + 0.002;
+    vec3 l = skyRadiance(rd) * mix(uWaveMask, 1.0, seen);
     wsum += w; fsum += w * f; lsum += w * f * l;
   }
   F = fsum / max(wsum, 1e-4);
@@ -817,7 +833,7 @@ void main() {
   sf.front = sf.sheet * swashFront(vSheetA.w);
   if (sf.sheet > 0.0) sf.h = mix(sf.h, d.r + sf.film, sf.sheet);
   // (No reads of the ocean cascades where none of them rides, as on the swash sheet.)
-  vec4 oc = dot(vSeaW, vec4(1.0)) > 1e-3 ? oceanSurface(p, vSeaW) : vec4(0.0);
+  vec4 oc = dot(vSeaW, vec4(1.0)) > 1e-3 ? oceanSurface(p, vSeaW, wLoc.y - d.r) : vec4(0.0);
   vec4 cd = coastAt(p);
   // The foam simulation (surf-sim.js): foam, churned sand, how fresh the foam is.
   vec2 simUv = (p - uSimRect.xy) / uSimRect.z;
@@ -1078,7 +1094,18 @@ void main() {
   alpha *= edgeA;
   // (No discard: it would stop the GPU from rejecting the sea's pixels under the ground early.)
 
-  gl_FragColor = vec4(srcCol * vApT + vApIns, alpha);
+  // Distant sea spray and atmosphere take on the sky colour along this bearing.
+  float rangeM = length(vWorld.xz - cameraPosition.xz);
+  float horizonM = sqrt(2.0 * 6.36e6 * max(cameraPosition.y, 1.0));
+  float air = smoothstep(0.012, 0.34, rangeM / horizonM);
+  float grazing = (1.0 - smoothstep(0.001, 0.025, abs(V.y))) * smoothstep(40.0, 240.0, rangeM);
+  float haze = max(air, grazing);
+  vec3 airWater = srcCol * vApT + vApIns;
+  if (haze > 0.001) {
+    vec3 horizonRay = normalize(vec3(-V.x, 0.001 - horizonM / 6.36e6, -V.z));
+    airWater = mix(airWater, skyRadiance(horizonRay), haze);
+  }
+  gl_FragColor = vec4(airWater, alpha);
   // Debug views skip the exposure and tone curve so their values read straight (4: the light
   // from under the surface, is scaled to the same exposure by hand).
   if (uDebug > 0 && uDebug != 4) {

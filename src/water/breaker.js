@@ -328,7 +328,7 @@ void main() {
   // same as the sea beside it (SURFACE_GLSL), so where they meet they look alike: with a
   // plain mirror the ribbon came out darker than the sea's own crest next to it.
   vec4 d = dataAt(vMap);
-  vec4 oc = oceanSurface(vMap, seaWeights(vMap, d));
+  vec4 oc = oceanSurface(vMap, seaWeights(vMap, d), vWorld.y - d.r);
   vec3 tA = normalize(cross(N, vec3(0.0, 0.0, 1.0)) + 1e-4), tB = cross(N, tA);
   // (v12) Water drawn up the face and thrown in the lip is stretched smooth: the ripples there
   // at half their slope, their sub-pixel spread a little more (below). At full slope the sun
