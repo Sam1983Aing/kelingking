@@ -858,6 +858,54 @@ varying vec4 vSheetA;
 varying vec2 vSheetB;
 
 
+// Trace the shallow sheet's reflected ray through the local height field. Only
+// the water samples this approximation of the shore, in its existing surface pass.
+vec3 sheetReflection(vec2 p, vec3 N, vec3 V, vec3 refl) {
+  vec3 rd = reflect(-V, N);
+  rd.y = abs(rd.y) + 0.002;
+  rd = normalize(rd);
+  float skyCloud = 1.0 - cloudShadow(vWorld, rd);
+  vec3 cloudLight = (uSkyIrr * 0.40 + uSunIrr * (0.13 + 0.14 * max(dot(rd, uSunDir), 0.0))) / PI;
+  vec3 local = mix(refl, cloudLight, skyCloud * 0.57);
+  vec2 rayMap = vec2(rd.x, -rd.z);
+  float cover = 0.0;
+  float stepM = 3.5, prevM = 0.0;
+  vec2 bracket = vec2(0.0);
+  for (int i = 0; i < 7; i++) {
+    vec2 testP = p + rayMap * stepM;
+    float ground = dataAt(testP).r;
+    float margin = ground - (vWorld.y + rd.y * stepM);
+    float hit = smoothstep(-0.8 - stepM * 0.011, 1.4 + stepM * 0.015, margin)
+              * smoothstep(1.8, 4.8, ground);
+    if (hit > cover) { cover = hit; bracket = vec2(prevM, stepM); }
+    if (cover > 0.997) break;
+    prevM = stepM;
+    stepM = stepM * 1.90 + 2.0;
+  }
+  if (cover > 0.001) {
+    for (int j = 0; j < 3; j++) {
+      float m = (bracket.x + bracket.y) * 0.5;
+      float h = dataAt(p + rayMap * m).r;
+      if (h > vWorld.y + rd.y * m && h > 1.8) bracket.y = m;
+      else bracket.x = m;
+    }
+    vec2 hBounds = vec2(dataAt(p + rayMap * bracket.x).r, dataAt(p + rayMap * bracket.y).r)
+                 - vWorld.y - rd.y * bracket;
+    float fraction = clamp(-hBounds.x / max(hBounds.y - hBounds.x, 0.001), 0.0, 1.0);
+    vec2 hitP = p + rayMap * mix(bracket.x, bracket.y, fraction);
+    vec4 ground = dataAt(hitP);
+    float dx = dataAt(hitP + vec2(2.0, 0.0)).r - ground.r;
+    float dy = dataAt(hitP + vec2(0.0, 2.0)).r - ground.r;
+    vec3 gn = normalize(vec3(-dx, 2.0, dy));
+    float direct = max(dot(gn, uSunDir), 0.0) * bakedShadow(vec3(hitP.x, ground.r, -hitP.y), 0.25);
+    float canopy = smoothstep(0.38, 0.77, gn.y) * smoothstep(14.0, 55.0, ground.r);
+    vec3 albedo = mix(vec3(0.135, 0.111, 0.089), vec3(0.043, 0.072, 0.032), canopy);
+    vec3 reflectedShore = albedo * (uSkyIrr * (0.43 + 0.49 * gn.y) + uSunIrr * min(direct, 0.56)) / PI;
+    local = mix(local, reflectedShore, cover * 0.84);
+  }
+  return local;
+}
+
 vec2 washRipple(vec2 q, vec2 stretch) {
   vec2 qa = q * stretch;
   float e = 0.35;
@@ -940,6 +988,15 @@ void main() {
     vec2 drag = texture(uOceanB[3], q * vec2(2.5, 0.47) / uOceanL.w).xy;
     slope += faceRipple * (along * drag.x * 1.45 + uSwellDir * drag.y * 0.38);
   }
+  // The remaining backwash draws capillary wrinkles down the fall of the beach.
+  if (sf.sheet > 0.025 && sf.film > 0.001) {
+    vec2 down = normalize(-uSwellDir), along = vec2(-down.y, down.x);
+    vec2 waterP = p - sim.ba * simW;
+    vec2 flow = vec2(dot(waterP, along), dot(waterP, down));
+    vec2 ripple = texture(uOceanB[2], flow * vec2(1.15, 2.7) / uOceanL.z + vec2(0.32, 0.75)).xy;
+    float fill = sf.sheet * smoothstep(0.001, 0.026, sf.film) * (1.0 - smoothstep(0.18, 0.65, fp));
+    slope += (along * ripple.x * 0.21 + down * ripple.y * mix(0.44, 0.29, sf.swUp)) * fill;
+  }
   vec3 N = normalize(vec3(-slope.x, 1.0, slope.y));
   vec3 V = normalize(cameraPosition - vWorld);
   vec3 L = uSunDir;
@@ -967,6 +1024,12 @@ void main() {
   float F;
   vec3 refl;
   roughReflect(N, V, sub, F, refl);
+  float nearShore = d.b * (1.0 - smoothstep(0.8, 5.5, depth0))
+                  * (1.0 - smoothstep(45.0, 125.0, length(vWorld - cameraPosition)));
+  float localWeight = max(sf.sheet, 0.64 * nearShore) * smoothstep(0.035, 0.13, F);
+  if (localWeight > 0.012) refl = mix(refl, sheetReflection(p, N, V, refl), localWeight);
+  // Grains emerge through the last few millimetres, interrupting the wet mirror.
+  F *= 1.0 - sf.sheet * 0.63 * (1.0 - smoothstep(0.001, 0.048, sf.film));
 
   vec3 spec = uSunIrr * shadow * sunGlitter(N, V, L, oc.z + sf.sheet * 0.0009);
 
@@ -1121,6 +1184,39 @@ void main() {
   // lace reads as a web on the water rather than paint on it).
   float thinFilm = mix(mix(0.38, 0.6, smoothstep(0.01, 0.08, fp)), 1.0, max(fresh, smoothstep(0.35, 0.85, amount)));
   float fo = foam * thinFilm;
+  // The retreating bore leaves palm-sized floating rafts behind its foamy front.
+  // Both the rim and the stranded bubbles move in the simulation's material coordinates.
+  if (sf.sheet > 0.025 && sf.film > 0.0005 && vSheetA.z < 0.52) {
+    vec2 q = p - travel;
+    vec2 drift = q + vec2(vnoise(q * 0.37 + 1.7), vnoise(q * 0.37 + 9.3)) * 0.78;
+    float cloud = 0.62 * vnoise(drift * 0.68 + 7.0) + 0.38 * vnoise(drift * 1.59 + 3.6);
+    float rimDepth = mix(0.035, 0.18, smoothstep(0.22, 0.76, cloud)) * mix(0.82, 1.30, sf.swUp);
+    float h = max(vSheetA.z, 0.0);
+    float dh = max(fwidth(vSheetA.z), 0.0001);
+    float rim = 1.0 - smoothstep(0.0, rimDepth + dh, h);
+    float deposit = smoothstep(0.065, 0.32, sim.r) * (1.0 - smoothstep(0.06, 0.52, h))
+                  * smoothstep(0.32, 0.70, cloud);
+    float mass = clamp(0.11 + 0.42 * rim + 0.25 * deposit, 0.0, 0.72);
+    vec2 bubbleQ = drift * 8.3;
+    float lace = tornFoam(bubbleQ, length(fwidth(bubbleQ)), mass);
+    float area = (0.15 + 0.59 * rim) * (0.24 + 0.76 * smoothstep(0.21, 0.72, cloud)) + 0.22 * deposit;
+    float cover = mix(lace * (0.47 + 0.34 * rim), area, smoothstep(0.036, 0.13, fp));
+    fo = max(fo, cover * max(rim, deposit) * sf.sheet);
+  }
+  // Air caught under the last bore collects in small discontinuous rafts.
+  if (d.b > 0.3 && simW > 0.02 && sim.r > 0.045 && sf.sheet < 0.95 && depth0 < 1.65 && d.g < uBreakAt * 0.88) {
+    float quiet = (1.0 - smoothstep(0.16, 0.53, length(vSurfSlope))) * (1.0 - sf.sheet)
+                * (1.0 - smoothstep(0.46, 1.65, depth0));
+    vec2 q = p - travel;
+    vec2 along = vec2(-uSwellDir.y, uSwellDir.x);
+    float patches = 0.60 * vnoise(q * 0.43 + 2.8) + 0.40 * vnoise(q * 1.14 + 7.4);
+    float old = smoothstep(0.055, 0.29, sim.r) * smoothstep(0.33, 0.68, patches);
+    vec2 drift = vec2(dot(q, along), dot(q, uSwellDir));
+    vec2 knots = drift * vec2(3.1, 2.7) + 0.68 * vec2(vnoise(q * 2.7), vnoise(q * 2.3 + 8.6));
+    float threads = tornFoam(knots, length(fwidth(knots)), 0.23 + 0.38 * old);
+    float gaps = smoothstep(0.23, 0.64, vnoise(drift * vec2(2.5, 1.48) + 6.2));
+    fo = max(fo, quiet * old * gaps * (0.07 + 0.62 * threads) * simW);
+  }
   // Collision foam breaks into rafts as it leaves the rock. The simulation already
   // stores the integrated drift, so these shapes stay with the outgoing surge.
   if (simW > 0.01 && sim.r > 0.018 && cd.a > 0.1 && cd.r < 48.0) {
@@ -1220,7 +1316,15 @@ void main() {
     ? (vnoise(p * 2.7 + uTime * 0.3) - 0.5) * 0.012 + (vnoise(p * 9.0 - uTime * 0.5) - 0.5) * 0.006 * smoothstep(0.05, 0.01, fp) : 0.0;
   float edgeA = mix(smoothstep(0.0, 0.002, film), smoothstep(0.0, 0.0025, vSheetA.z + rag + 0.0012 * fo), sf.sheet);
   vec3 srcCol = Xf / max(alpha, 1e-3);
-  alpha *= edgeA;
+  // At the contact line a patch of draining film covers only part of the sand
+  // between its grains. The mapped outer edge still sets the reach of the sheet.
+  float edgeCoverage = 1.0;
+  if (sf.sheet > 0.04 && sf.swUp < 0.98 && vSheetA.z < 0.22) {
+    float clumps = vnoise((p - travel) * 0.64 + 8.1);
+    float fill = smoothstep(0.0, mix(0.045, 0.15, clumps), max(vSheetA.z,0.0));
+    edgeCoverage = mix(1.0, mix(0.17 + 0.58 * fo, 1.0, fill), sf.sheet * (1.0 - sf.swUp));
+  }
+  alpha *= edgeA * edgeCoverage;
   // (No discard: it would stop the GPU from rejecting the sea's pixels under the ground early.)
 
   // Distant sea spray and atmosphere take on the sky colour along this bearing.
