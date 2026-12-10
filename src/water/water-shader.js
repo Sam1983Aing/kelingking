@@ -530,12 +530,18 @@ Under underLight(vec2 p, vec4 d, vec3 world, vec3 N, vec3 V, float fp, float sha
   // into clouds with billowing edges, thicker in their middles.
   float plume = 0.0;
   if (d.a > 0.001) {
-    vec2 pq = p * 0.0055 + vec2(uTime * 0.0006, -uTime * 0.0004);
-    vec2 pw = vec2(fbm3(pq * 1.7 + 3.3), fbm3(pq * 1.7 + 8.1));
-    float pBig = fbm3(pq + pw * 1.4);
-    float pFine = fbm3(p * 0.045 + pw * 3.0 + uTime * 0.003);
-    float pEdge = d.a * 1.15 + (pBig - 0.5) * 1.1 + (pFine - 0.5) * 0.35 - 0.12;
-    plume = uMurk * smoothstep(0.25, 0.75, pEdge) * (0.55 + 0.6 * pBig);
+    // Look through the rippled surface to suspended material in the upper water column.
+    // Larger fronts wrap around the island and stretch along the nearshore current.
+    vec2 sampleP = mix(p, bedP, min(0.7, 3.5 / max(depth0, 1.0)));
+    const mat2 current = mat2(0.80, 0.60, -0.60, 0.80);
+    vec2 q = current * (sampleP - vec2(-0.11, 0.07) * uTime);
+    vec2 warp = vec2(vnoise(q * 0.018 + 3.3), vnoise(q * 0.011 + 8.1)) - 0.5;
+    vec2 tide = q + 31.0 * warp;
+    float billow = fbm3(tide * vec2(0.023, 0.044));
+    float fringe = vnoise(tide * vec2(0.072, 0.183) + 4.5);
+    float front = d.a * 0.86 + 0.68 * (billow - 0.5) + 0.16 * (fringe - 0.5);
+    float lobes = smoothstep(0.20, 0.61, front);
+    plume = uMurk * lobes * mix(0.21, 0.57, smoothstep(0.28, 0.74, billow));
   }
   // Coarse sand churned up in the surf (beige: the grains absorb some blue) and the fine
   // silt of the plumes (white: it only scatters).
@@ -557,7 +563,13 @@ Under underLight(vec2 p, vec4 d, vec3 world, vec3 N, vec3 V, float fp, float sha
 
   // Reef and weed: along the foot of the rock, and patches on the sand in the bays.
   float reef = (1.0 - bd.b) * smoothstep(40.0, 2.0, bd.g) * 0.85;
-  if (depth > 3.0 && depth < 22.0) reef = max(reef, smoothstep(0.52, 0.7, fbm3(bedP * 0.018 + 4.0)) * smoothstep(3.0, 9.0, depth) * smoothstep(22.0, 12.0, depth));
+  if (depth > 2.0 && depth < 25.0) {
+    vec2 bed = bedP + 8.5 * vec2(vnoise(bedP * 0.044 + 4.8), vnoise(bedP * 0.035 + 9.1));
+    float ledge = 0.61 * vnoise(bed * 0.045 + 4.0) + 0.25 * vnoise(bed * 0.114 + 7.7)
+                + 0.14 * vnoise(bed * 0.36 + 2.8);
+    float reefZone = smoothstep(2.0, 5.8, depth) * (1.0 - smoothstep(14.0, 25.0, depth));
+    reef = max(reef, smoothstep(0.43, 0.67, ledge) * reefZone * 0.79);
+  }
   vec3 bedAlbedo = mix(uSandAlbedo, uReefAlbedo, reef);
   float causFade = exp(-depth / 4.0) * (1.0 - reef * 0.6) * smoothstep(0.5, 0.08, fp) * (1.0 - clamp(sed * 3.0, 0.0, 1.0));
   float caus = causFade > 0.01 ? mix(1.0, 0.85 + 0.4 * caustics(bedP, uTime * 1.3), causFade) : 1.0;
@@ -598,12 +610,24 @@ vec4 oceanSurface(vec2 p, vec4 sw, float waterDepth) {
   vec4 b1 = texture(uOceanB[1], p / uOceanL.y);
   vec4 b2 = texture(uOceanB[2], p / uOceanL.z);
   vec4 b3 = texture(uOceanB[3], p / uOceanL.w);
+  // Wind roughens long patches parallel to its fetch, with narrow calmer lanes between them.
+  // Their motion is slow compared with the capillary crests carried through each patch.
+  vec2 fetch = (p - uGust.yz * uTime) * uGust.x;
+  vec2 lane = vec2(dot(fetch, vec2(-0.89, 0.45)), dot(fetch, vec2(-0.45, -0.89)));
+  float shelter = vnoise(lane * vec2(0.93, 2.06) + 7.7) * 0.65
+                + vnoise(lane * vec2(2.03, 4.64) + 3.2) * 0.35;
+  float offshore = smoothstep(3.0, 18.0, waterDepth) * sw.x * uGust.w;
+  float ruffle = mix(1.0, mix(0.68, 1.20, smoothstep(0.26, 0.70, shelter)), offshore);
+  sw.zw *= ruffle;
+  sw.x *= mix(1.0, 1.20, offshore);
   vec2 s = sw.x * b0.xy + sw.y * b1.xy + sw.z * b2.xy + sw.w * b3.xy;
   float v = sw.x * sw.x * max(b0.z - dot(b0.xy, b0.xy), 0.0)
           + sw.y * sw.y * max(b1.z - dot(b1.xy, b1.xy), 0.0)
           + sw.z * sw.z * max(b2.z - dot(b2.xy, b2.xy), 0.0)
           + sw.w * sw.w * (max(b3.z - dot(b3.xy, b3.xy), 0.0) + uOceanTail);
-  float foam = max(b1.w * smoothstep(0.5, 1.0, sw.y), b2.w * 0.5 * smoothstep(0.6, 1.1, sw.z)) + b0.w * sw.x * 0.5;
+  float breaking = max(b1.w * smoothstep(0.5, 1.0, sw.y), b2.w * 0.43 * smoothstep(0.6, 1.1, sw.z));
+  float chop = smoothstep(0.29, 0.65, shelter) * smoothstep(3.8, 14.0, waterDepth);
+  float foam = (breaking * 0.93 + b0.w * sw.x * 0.21) * mix(0.08, 0.90, chop);
   // A crossing set of wind waves. Each FFT texel stores slope and slope-squared,
   // so mip filtering averages individual Fourier modes across the pixel footprint.
   // Rotate the gradients back into east/north before adding the two wave trains.
@@ -612,7 +636,7 @@ vec4 oceanSurface(vec2 p, vec4 sw, float waterDepth) {
   vec4 shortBand = texture(uOceanB[3], windCoord / (uOceanL.w * 1.6) + vec2(0.29, 0.41));
   vec4 longBand = texture(uOceanB[1], windCoord / (uOceanL.y * 0.62) + vec2(0.63, 0.21));
   float windWater = smoothstep(0.10, 0.92, waterDepth) * smoothstep(0.05, 0.80, sw.z);
-  vec2 gains = vec2(2.10, 1.14) * windWater;
+  vec2 gains = vec2(2.10 * ruffle, 1.14 * mix(1.0, ruffle, 0.6)) * windWater;
   s += transpose(crossWind) * (shortBand.xy * gains.x + longBand.xy * gains.y);
   vec2 missing = max(vec2(shortBand.z - dot(shortBand.xy, shortBand.xy),
                           longBand.z - dot(longBand.xy, longBand.xy)), vec2(0.0));
@@ -1056,6 +1080,10 @@ void main() {
   // Whitecaps: bright where the crest is breaking now, thinning into streaks as the foam ages.
   float capLace = smoothstep(1.0 - caps - 0.1, 1.0 - caps + 0.25, mix(pattern, 0.6, smoothstep(0.1, 0.6, fp)));
   foam = max(foam, capLace * smoothstep(0.02, 0.3, caps) * 0.9);
+  // At a distance the filtered crest texture records fractional whitecap coverage.
+  // A threshold on that average erased every whitecap smaller than a pixel.
+  float offshoreCap = caps * mix(0.17, 0.42, smoothstep(0.12, 1.4, fp));
+  foam = max(foam, min(offshoreCap, 0.54));
   // Thin old foam lets the water show through; sand in the break stains it beige.
   vec3 foamAlb = mix(vec3(0.74), vec3(0.66, 0.63, 0.54), clamp(sim.g * simW * 0.5, 0.0, 0.4));
   // Thick fresh foam is a heap of lumps that shade each other and face the sun or not;

@@ -36,7 +36,7 @@ export const OCEAN_DEFAULTS = {
   swellSpread: 28,     // cos^2s spreading exponent (bigger = longer crests)
   choppy: [0.6, 0.9, 0.9, 0.8],   // horizontal displacement per cascade (sharpens crests)
   foamDecay: 2.6,      // seconds for whitecap foam to fade to a third
-  foamJ: 0.55,         // Jacobian below which a crest is breaking
+  foamJ: 0.825,        // compression threshold for an individual wind-wave band
   seed: 5,
   halfFFT: false,      // half-float FFT buffers (half the memory traffic)
 };
@@ -189,7 +189,13 @@ export function createOcean(renderer, opts = {}) {
     float sn = f1.x, Dxx = f1.y, Dnn = f1.z, Dxn = f1.w;
     float J = (1.0 + uChoppy * Dxx) * (1.0 + uChoppy * Dnn) - uChoppy * uChoppy * Dxn * Dxn;
     float prev = texelFetch(uPrevB, px, 0).w;
-    float foam = max(prev * uDecay, smoothstep(uFoamJ, uFoamJ - 0.45, J));
+    // Each band contains only part of a crest's compression. Long swell resolves a
+    // narrower Jacobian range than short wind waves. Retain their separate footprints.
+    float bandOffset = uCascade == 0 ? 0.112 : (uCascade == 3 ? -0.036 : 0.0);
+    float threshold = clamp(uFoamJ + bandOffset, 0.0, 0.999);
+    float bandWidth = uCascade == 0 ? 0.034 : 0.079;
+    float born = 1.0 - smoothstep(threshold - bandWidth, threshold, J);
+    float foam = max(prev * uDecay, born);
     oA = vec4(uChoppy * Dx, h, uChoppy * Dn, J);
     oB = vec4(sx, sn, sx * sx + sn * sn, foam);
   }`;
