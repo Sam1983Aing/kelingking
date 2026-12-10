@@ -726,9 +726,48 @@ void roughReflect(vec3 N0, vec3 V, float sub, out float F, out vec3 refl) {
 }
 `;
 
+const CREST_FOAM_GLSL = /* glsl */ `
+// Air trapped at the rolling crest collects in clots a hand across. The pattern
+// follows the same wave phase as the fold and handoff to the shoreward bore.
+float crestAir(Surf s, float beach) {
+  float reach = 1.0 - smoothstep(0.044, 0.108, abs(s.vph + 0.004));
+  return beach * (1.0 - s.sheet) * reach * smoothstep(0.61, 1.18, s.hRaw)
+       * smoothstep(0.09, 0.35, s.tau) * (1.0 - smoothstep(0.84, 1.12, s.tau));
+}
+vec2 crestFrame(vec2 p, Surf s) {
+  float phase = s.vph * s.L;
+  vec2 ridge = p - offshoreAt(p) * phase;
+  return vec2(dot(ridge, vec2(0.33, 0.944)), 0.58 * phase + 0.83 * s.hRaw - 1.05 * s.tau);
+}
+// Cubic value noise and its two spatial derivatives share the four corner samples.
+vec3 foamNoiseGradient(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 du = 6.0 * f * (1.0 - f);
+  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0));
+  float value = mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  return vec3(value, du.x * mix(b - a, d - c, u.y), du.y * mix(c - a, d - b, u.x));
+}
+vec3 rollingClot(vec2 q) {
+  const vec2 largeScale = vec2(5.8, 3.4), knotScale = vec2(16.0, 8.6);
+  const vec2 bend = vec2(1.7, 0.74);
+  vec3 broad = foamNoiseGradient(q * largeScale + 5.1);
+  broad.yz *= largeScale;
+  vec2 knot = q * knotScale + bend * broad.x;
+  vec3 middle = foamNoiseGradient(knot + 6.7);
+  vec3 fine = foamNoiseGradient(knot * 2.15 + 1.4);
+  fine.yz *= 2.15;
+  middle.yz = middle.yz * knotScale + dot(middle.yz, bend) * broad.yz;
+  fine.yz = fine.yz * knotScale + dot(fine.yz, bend) * broad.yz;
+  return 0.49 * broad + 0.36 * middle + 0.15 * fine;
+}
+`;
+
 export const WATER_VERT = /* glsl */ `
 #define SWASH_READ
 ${COMMON}
+${CREST_FOAM_GLSL}
 // (Three of the four cascades: the finest is never displaced, and the sampler this saves
 // lets the vertex shader read the swash map within the 16 texture units. water.js hands
 // them over as their own uniform: three.js allocates units by the length of the array it is
@@ -818,6 +857,12 @@ void main() {
     sf.h += heapA * (h0 - 0.35);
     vSurfSlope += heapA * vec2(hx - h0, hy - h0) / 0.15;
   }
+  float air = crestAir(sf, d.b) * (1.0 - smoothstep(0.12, 0.48, spacing));
+  if (air > 0.015) {
+    vec2 q = crestFrame(p, sf);
+    float skin = smoothstep(0.31, 0.69, rollingClot(q).x);
+    sf.h += air * (0.008 + 0.053 * skin * skin);
+  }
   float fv = sf.h - d.r;
   w.y = mix(sf.h + D.y, d.r + max(fv, 0.0) + 0.004 - 0.1 * smoothstep(-0.04, -0.12, fv), sf.sheet);
   w.x += D.x;
@@ -850,6 +895,7 @@ ${CLOUD_SHADOW_GLSL}
 ${FOAM_GLSL}
 ${UNDER_GLSL}
 ${SURFACE_GLSL}
+${CREST_FOAM_GLSL}
 uniform float uWhitecaps;
 uniform float uFoam;
 uniform sampler2D uSim;      // the foam simulation
@@ -1278,6 +1324,29 @@ void main() {
       foamRad = mix(foamRad, diffuse, impact);
       fo = mix(fo, skin * (0.57 + 0.40 * pocketHeight), impact * 0.92);
     }
+  }
+  // The aerated lip has relief. Interstices between the clumps expose green water.
+  float airClot = crestAir(sf, d.b) * (1.0 - smoothstep(0.16, 0.60, fp));
+  if (airClot > 0.015) {
+    vec2 q = crestFrame(p, sf);
+    vec3 pile = rollingClot(q);
+    float top = smoothstep(0.29, 0.70, pile.x);
+    vec4 pores = texture(uBubbleAtlas, q * vec2(26.0, 17.0) / 32.0 + vec2(0.35, 0.18));
+    float crust = 0.51 * pores.b + 0.29 * pores.r + 0.20 * pores.g;
+    // Evaluate the cap's relief on the surface itself, independent of framebuffer quads.
+    vec2 side = vec2(-uSwellDir.y, uSwellDir.x);
+    vec2 rough = (side * pile.y + uSwellDir * pile.z) * 0.11;
+    vec3 raised = normalize(N + vec3(-rough.x, 0.0, rough.y));
+    float lit = max(dot(raised, L) * 0.67 + 0.33, 0.09);
+    vec3 hollow = mix(under, uSkyIrr * foamAlb / PI, 0.33);
+    vec3 mound = foamAlb / PI * (uSunIrr * shadow * lit + uSkyIrr * 0.91);
+    float occlusion = smoothstep(0.16, 0.82, 0.48 * top + 0.30 * crust + 0.22 * pores.r);
+    float dense = clamp(0.09 + 0.50 * top + 0.18 * crust, 0.0, 0.83);
+    vec2 bubbleQ = q * vec2(21.0, 10.8) + vec2(crust, top) * 0.61;
+    float skin = tornFoam(bubbleQ, length(fwidth(bubbleQ)), dense);
+    float coat = 0.045 + 0.40 * top + 0.44 * skin;
+    fo = mix(fo, coat, airClot * 0.83);
+    foamRad = mix(foamRad, mix(hollow, mound, occlusion), airClot * 0.84);
   }
   // (v9) The border of a patch of white water is thinner than its middle: the outer part lets
   // the water through (a hard white edge read as a decal on the water).
