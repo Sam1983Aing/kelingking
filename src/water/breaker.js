@@ -413,7 +413,12 @@ void main() {
                        max(max(impact, streak), spill * 0.85)) * uFoam, 0.0, 1.0);
   // (The patterns only where there is foam to draw: most of the face has none.)
   float foam = 0.0;
-  if (amount > 0.002) foam = max(faceFoam(rp, tau, amount), smoothstep(0.98, 1.0, amount));
+  if (amount > 0.002) {
+    float film = faceFoam(rp, tau, amount);
+    vec2 pulled = vec2(rp.x * 13.0, rp.y * 7.2 - tau * 3.0);
+    float torn = tornFoam(pulled, max(length(fwidth(pulled)), 0.001), clamp(amount * 0.82 + film * 0.20, 0.0, 0.96));
+    foam = mix(film, torn, 0.70);
+  }
   // (v12) The impact's white water: dense in the middle of each billow, thinning at its edges
   // (it was cut out of the water with hard edges).
   if (impact > 0.002) {

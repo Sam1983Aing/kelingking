@@ -334,6 +334,24 @@ float cells4(vec2 p, float t) {
   }
   return f2 - f1;
 }
+
+// Tear a layer of foam into bubbles. Coordinates are in large-cell widths.
+float tornFoam(vec2 q, float footprint, float mass) {
+  vec2 bend = vec2(vnoise(q * 0.58), vnoise(q * 0.58 + 7.3)) - 0.5;
+  vec2 w = q + 1.36 * bend;
+  float body = vnoise(w * 0.43 + 2.9);
+  float wall = 1.0 - smoothstep(0.02, 0.38, cells4(w, uTime * 0.11));
+  float fine = 1.0 - smoothstep(0.06, 0.26, footprint);
+  float small = fine > 0.0 ? 1.0 - smoothstep(0.01, 0.30, cells4(w * 3.7 + 11.0, uTime * 0.13)) : 0.25;
+  float gaps = smoothstep(0.24, 0.68, vnoise(w * 2.35 + 19.2));
+  float lattice = max(wall * mix(0.32, 1.0, gaps), mix(0.25, small, fine) * 0.82);
+  float pattern = 0.51 * lattice + 0.57 * body + 0.14 * vnoise(w * 1.6 + 9.2);
+  float signedCover = 0.88 * pattern + 1.22 * mass - 1.0;
+  float aa = clamp(fwidth(signedCover), 0.035, 0.18);
+  float cover = smoothstep(-aa, aa, signedCover);
+  return mix(cover, mass * mass, smoothstep(0.22, 0.6, footprint));
+}
+
 float caustics(vec2 p, float t) {
   float a = 1.0 - smoothstep(0.0, 0.14, cells(p * 0.9, t * 0.9));
   float b = 1.0 - smoothstep(0.0, 0.16, cells(p * 1.3 + 7.3, -t * 0.7));
@@ -1074,6 +1092,44 @@ void main() {
   // lace reads as a web on the water rather than paint on it).
   float thinFilm = mix(mix(0.38, 0.6, smoothstep(0.01, 0.08, fp)), 1.0, max(fresh, smoothstep(0.35, 0.85, amount)));
   float fo = foam * thinFilm;
+  if (d.b > 0.001 && sf.sheet < 0.999 && abs(sf.vph) < 0.22) {
+    // Pull air streaks down the moving swell, in coordinates relative to its crest.
+    float spill = smoothstep(0.16, 0.48, sf.tau) * (1.0 - smoothstep(0.74, 1.02, sf.tau));
+    float crestMass = (1.0 - sf.sheet) * d.b * spill
+                    * exp(-pow((sf.vph + 0.018) / 0.041, 2.0));
+    if (crestMass > 0.025) {
+      vec2 crestSide = vec2(-uSwellDir.y, uSwellDir.x);
+      vec2 q = vec2(dot(p - 0.28 * travel, crestSide), sf.vph * sf.L + 1.35 * wLoc.y);
+      vec2 track = q * vec2(1.55, 0.85);
+      track.x += 1.8 * vnoise(q * 0.63 + 13.3);
+      float cluster = 0.60 * vnoise(track + 3.7) + 0.40 * vnoise(track * 1.92 + 1.3);
+      float tongue = smoothstep(0.45, 0.70, cluster);
+      float tip = smoothstep(0.44, 0.86, crestMass);
+      q.x += 0.24 * sin(q.y * 2.6 + cluster * 4.0);
+      q *= vec2(19.0, 11.0);
+      float mask = clamp((0.13 + 0.67 * tongue) * tip + fo * 0.58, 0.0, 0.92);
+      float torn = tornFoam(q, max(length(fwidth(q)), 0.001), mask);
+      float density = max(fo, tip * tongue * 0.82);
+      fo = mix(fo, torn * (0.56 + 0.40 * density), smoothstep(0.025, 0.24, crestMass) * (0.42 + 0.54 * tongue));
+      foamRad *= mix(1.0, 0.78 + 0.27 * cluster, density);
+    }
+    // The first seconds after impact contain rough clumps separated by clear channels.
+    float impact = d.b * (1.0-sf.sheet) * smoothstep(0.60, 0.88, sf.tau)
+                 * smoothstep(0.025, 0.25, max(sf.fresh, sim.r * simW))
+                 * (1.0-smoothstep(0.09, 0.22, abs(sf.vph)));
+    if (impact > 0.01) {
+      vec2 along = vec2(-uSwellDir.y, uSwellDir.x);
+      vec2 q = vec2(dot(p - travel * 0.75, along), dot(p - travel, uSwellDir) + 0.67 * wLoc.y);
+      float pocket = 0.56 * vnoise(q * vec2(1.68, 1.4)) + 0.44 * vnoise(q * 3.6 + 5.4);
+      float pocketHeight = smoothstep(0.27, 0.72, pocket);
+      float mass = clamp(0.11 + 0.32 * min(amount, 1.0) + 0.38 * pocketHeight, 0.06, 0.93);
+      vec2 qf = q * vec2(29.0, 22.0);
+      float skin = tornFoam(qf, length(fwidth(qf)), mass);
+      vec3 diffuse = mix(0.42 * crevice + 0.16 * col, foamRad * 0.92, 0.13 + 0.87 * pocketHeight);
+      foamRad = mix(foamRad, diffuse, impact);
+      fo = mix(fo, skin * (0.57 + 0.40 * pocketHeight), impact * 0.92);
+    }
+  }
   // (v9) The border of a patch of white water is thinner than its middle: the outer part lets
   // the water through (a hard white edge read as a decal on the water).
   if (fresh > 0.01) fo *= mix(1.0, mix(0.55, 1.0, smoothstep(0.45, 0.75, lumps * 0.7 + lumpsMid * 0.3 + fresh * 0.2)), smoothstep(0.1, 0.02, fp) * (1.0 - onSheet));

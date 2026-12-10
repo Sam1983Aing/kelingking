@@ -184,19 +184,28 @@ void main() {
   vec2 pc = gl_PointCoord;
   float torn = vnoise(pc * 3.1 + seed) * 0.6 + vnoise(pc * 7.3 - seed * 0.37) * 0.4;
   float body = exp(-r * 2.6) * smoothstep(1.0, 0.55, r) * smoothstep(0.25, 0.75, torn + 0.35 - 0.3 * vColor.w);
-  // (v12) Only in puffs a few dozen pixels across, and sparse. Close to the camera a puff is a
-  // hundred pixels and more, and a grid of specks through it covered the face of the wave
-  // behind in even white dots, like snow: there a puff is mist.
-  float drops = 0.0;
-  float dropsOn = smoothstep(12.0, 18.0, vPx) * (1.0 - smoothstep(45.0, 80.0, vPx));
-  if (mist < 0.95 && dropsOn > 0.0) {
-    float n = clamp(vPx / 3.0, 6.0, 20.0);
-    vec2 g = pc * n, cell = floor(g), f = fract(g);
-    vec2 h = vec2(fract(sin(dot(cell + seed, vec2(12.9898, 78.233))) * 43758.5453), fract(sin(dot(cell + seed, vec2(39.3468, 11.135))) * 24634.6345));
-    float keep = step(h.y, (0.2 - 0.14 * vColor.w) * smoothstep(0.9, 0.2, r));
-    drops = keep * smoothstep(0.34, 0.12, length(f - 0.25 - 0.5 * h)) * dropsOn;
+  // Drops stay in each moving parcel's coordinates. Their irregular clusters resolve
+  // at close range and merge into a small amount of mist when they occupy one pixel.
+  float close = smoothstep(10.0, 38.0, vPx);
+  float droplets = 0.0;
+  if (close > 0.001) {
+    mat2 tilt = mat2(0.94, 0.342, -0.342, 0.94);
+    vec2 local = tilt * q;
+    float filament = 0.6 * vnoise(local * vec2(3.5, 1.8) + seed)
+                   + 0.4 * vnoise(local * vec2(7.0, 3.0) - 0.6 * seed);
+    float n = mix(15.0, 32.0, fract(seed * 0.618));
+    vec2 g = local * n + seed;
+    vec2 cell = floor(g);
+    vec2 jitter = vec2(hash12(cell + seed), hash12(cell + seed + 13.1));
+    vec2 delta = fract(g) - (0.18 + 0.64 * jitter);
+    delta.y *= 0.72 + 0.33 * jitter.x;
+    float radius = 0.11 + 0.19 * jitter.y * jitter.y;
+    float aa = clamp(n / max(vPx, 1.0), 0.025, 0.30);
+    float gate = smoothstep(0.39, 0.65, filament) * smoothstep(1.0, 0.14, r);
+    droplets = (1.0 - smoothstep(radius - aa, radius + aa, length(delta)))
+             * smoothstep(0.78 - 0.30 * gate, 0.86 - 0.27 * gate, jitter.x) * gate;
   }
-  float a = vColor.y * (body * mix(0.45, 0.3, mist) + drops * (1.0 - mist) * 0.85);
+  float a = vColor.y * (body * mix(0.27, 0.18, close) + close * droplets * (0.95 - 0.42 * mist));
   if (a < 0.003) discard;
   vec3 V = normalize(cameraPosition - vWorld);
   float shadow = bakedShadow(vWorld, 0.05);
