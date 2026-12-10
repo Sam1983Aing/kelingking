@@ -7,15 +7,20 @@
 
 import { generateHeightfield, signedDistance, blur } from './heightfield.js';
 import { buildTerrainMesh, contourChains, resampleChain } from './mesh-builder.js';
-import { scatterPlants, canopyCover } from '../veg/scatter.js';
+import { canopyCover } from '../veg/scatter.js';
 import { buildTrailGeometry } from '../trail/geometry.js';
 
 export function generateAll({ id, layout, N, M }) {
   const hf = generateHeightfield(layout, N);
   const mesh = buildTerrainMesh(hf, layout, M);
   const normals = normalMap(hf.heights, N, hf.cell);
-  const plants = scatterPlants(hf, layout, mesh.surfaceShift);
+  const plants = mesh.plants;
   const water = waterData(hf, N, canopyCover(plants, hf.extent, N));
+  // High cliff scrub follows its original physical triangle. Canopy coverage in
+  // the accepted water field uses the fixed surveyed scatter.
+  for (const [i, x, h, z] of mesh.cliffRoots) {
+    plants.data[i] = x; plants.data[i+1] = h; plants.data[i+2] = z;
+  }
   const shoreDir = shoreDirection(hf.shore, N);
   const coast = coastData(hf, mesh, layout, N);
   const breakers = breakerLines(hf, N);

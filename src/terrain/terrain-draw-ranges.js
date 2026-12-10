@@ -1,10 +1,68 @@
 import * as THREE from 'three';
 
-// The ground grid is indexed row by row, followed by strips around the cliffs.
-// Each short run therefore has local bounds. Keep the original order (including
-// coplanar joins) and skip long runs whose bounds miss the current camera.
-const INDICES_PER_BOX = 3 * 1024;
-const MIN_SKIP = 4 * INDICES_PER_BOX;
+// Sixteen metre tiles keep nearby grid rows together in the vertex cache.
+// Morton order keeps neighbouring tiles in a few contiguous indexed draws.
+const TILE_METRES = 16;
+const MIN_SKIP = 3 * 4096;
+
+// Interleave the 16 bits of a nonnegative cell coordinate with zero bits.
+function spreadBits(v) {
+  v = (v | (v << 8)) & 0x00ff00ff;
+  v = (v | (v << 4)) & 0x0f0f0f0f;
+  v = (v | (v << 2)) & 0x33333333;
+  return (v | (v << 1)) & 0x55555555;
+}
+
+function tileIndex(geometry) {
+  const src = geometry.index.array;
+  const pos = geometry.attributes.position.array;
+  geometry.computeBoundingBox();
+  const origin = geometry.boundingBox.min;
+  const inv = 1 / (3 * TILE_METRES);
+  const tileFor = new Uint32Array(src.length / 3);
+  const tiles = [], byKey = new Map();
+  const gridEnd = geometry.userData.gridTris * 3;
+  for (let i = 0; i < src.length; i += 3) {
+    const a = src[i] * 3, b = src[i + 1] * 3, c = src[i + 2] * 3;
+    const x = Math.floor((pos[a] + pos[b] + pos[c] - 3 * origin.x) * inv);
+    const z = Math.floor((pos[a + 2] + pos[b + 2] + pos[c + 2] - 3 * origin.z) * inv);
+    const morton = (spreadBits(x) | (spreadBits(z) << 1)) >>> 0;
+    // The entire original ground grid still precedes the authored cliff strips.
+    const key = morton + (i < gridEnd ? 0 : 2 ** 32);
+    let tile = byKey.get(key);
+    if (!tile) {
+      tile = { key, id: tiles.length, count: 0, start: 0, end: 0, local: new THREE.Box3() };
+      tiles.push(tile);
+      byKey.set(key, tile);
+    }
+    tileFor[i / 3] = tile.id;
+    tile.count += 3;
+  }
+
+  const spans = tiles.slice().sort((a, b) => a.key - b.key);
+  let offset = 0;
+  for (const tile of spans) {
+    tile.start = tile.end = offset;
+    offset += tile.count;
+  }
+  const drawIndex = new src.constructor(src.length);
+  const point = new THREE.Vector3();
+  for (let i = 0; i < src.length; i += 3) {
+    const tile = tiles[tileFor[i / 3]];
+    for (let j = i; j < i + 3; j++) {
+      const v = src[j];
+      drawIndex[tile.end++] = v;
+      // A centroid owns the triangle. Every corner contributes to its bounds.
+      tile.local.expandByPoint(point.fromArray(pos, v * 3));
+    }
+  }
+  for (const tile of spans) tile.local.expandByScalar(0.15);
+  const drawGeometry = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(geometry.attributes)) drawGeometry.setAttribute(name, attr);
+  drawGeometry.setIndex(new THREE.BufferAttribute(drawIndex, 1));
+  drawGeometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+  return { spans, drawGeometry };
+}
 
 export function makeTerrainPasses(mesh) {
   const prepass = new THREE.Mesh(mesh.geometry,
@@ -24,8 +82,9 @@ export function makeTerrainPasses(mesh) {
 
   let spans = [];
   const lastWorld = new THREE.Matrix4();
+  let lastFrustum = null;
   mesh.intersectsFrustum = (frustum) => {
-    const geometry = mesh.geometry;
+    const geometry = color.geometry;
     // The renderer visits this parent before its two passes. Both submit exactly
     // these indexed groups, also for mask renders or a replacement debug material.
     color.material[0] = mesh.material;
@@ -35,6 +94,15 @@ export function makeTerrainPasses(mesh) {
     if (!lastWorld.equals(mesh.matrixWorld)) {
       for (const span of spans) span.world.copy(span.local).applyMatrix4(mesh.matrixWorld);
       lastWorld.copy(mesh.matrixWorld);
+      lastFrustum = null;
+    }
+    // A fixed camera can still render many frames of moving waves and foliage.
+    // Its display ranges depend only on the actual frustum and ground transform.
+    if (frustum.planes) {
+      if (lastFrustum && frustum.planes.every((p, i) => p.equals(lastFrustum.planes[i]))) return false;
+      (lastFrustum ??= new THREE.Frustum()).copy(frustum);
+    } else {
+      lastFrustum = null;
     }
     geometry.clearGroups();
     let start = -1, end = 0;
@@ -54,23 +122,14 @@ export function makeTerrainPasses(mesh) {
   };
 
   return function setGeometry(geometry) {
-    const indices = geometry.index.array;
-    const positions = geometry.attributes.position;
-    const point = new THREE.Vector3();
-    spans = [];
-    for (let start = 0; start < indices.length; start += INDICES_PER_BOX) {
-      const end = Math.min(start + INDICES_PER_BOX, indices.length);
-      const local = new THREE.Box3();
-      for (let i = start; i < end; i++) {
-        local.expandByPoint(point.fromBufferAttribute(positions, indices[i]));
-      }
-      // The GPU evaluates its transform at float precision. Keep a margin on
-      // grazing boundaries (and the edges drawn by wireframe diagnostics).
-      local.expandByScalar(0.15);
-      spans.push({ start, end, local, world: local.clone().applyMatrix4(mesh.matrixWorld) });
-    }
+    lastFrustum = null;
+    const tiles = tileIndex(geometry);
+    spans = tiles.spans;
+    for (const span of spans) span.world = span.local.clone().applyMatrix4(mesh.matrixWorld);
     lastWorld.copy(mesh.matrixWorld);
+    if (color.geometry !== mesh.geometry) color.geometry.dispose();
     mesh.geometry.dispose();
-    mesh.geometry = prepass.geometry = depth.geometry = color.geometry = geometry;
+    mesh.geometry = prepass.geometry = geometry;
+    depth.geometry = color.geometry = tiles.drawGeometry;
   };
 }

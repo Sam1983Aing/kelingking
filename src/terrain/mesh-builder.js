@@ -21,6 +21,8 @@
 //    above which rock hides the sun, and which way is out.
 
 import { buildStrata, strataWarp, strataStrength, coarseAt } from './strata.js';
+import { scatterPlants } from '../veg/scatter.js';
+import { cutSeaFaces } from './sea-face-fractures.js';
 import { signedDistance } from './heightfield.js';
 import { bakeRockfallLight } from './rockfall-light.js';
 import { appendRockfall, cliffFootBank, packRockfallHorizon } from './rockfall.js';
@@ -63,6 +65,8 @@ export function buildTerrainMesh(hf, layout, M) {
   const near = (x, y) => 1 - smooth(dt.r - 40, dt.r, Math.hypot(x - dt.at[0], y - dt.at[1]));
   const across = (x, y) => lerp(lerp(cfg.faceStep[1], cfg.faceStep[0], inFocus(x, y)), dt.step, near(x, y)) / q;
   const bands = { pos: [], nrm: [], idx: [], rock: [], lit: [], hor: [], tuck: [], strips: [], hash: new Map() };
+  const finishStrips = [];
+  const e = f.cell;
   let nCols = 0;
   for (const chain of chains) {
     const pts = resampleChain(chain, (x, y) => across(x, y) * cfg.faceStepAlong);
@@ -115,6 +119,13 @@ export function buildTerrainMesh(hf, layout, M) {
     }
     flush();
   }
+
+  // The same scatter used by the renderer supplies the actual rock-root contacts.
+  // Separating positions from shading lets the final cuts receive the usual normals,
+  // ledge shadows and bounce, without rerunning the scatter or lighting calculations.
+  const plants = layout.plants ? scatterPlants(hf, layout, surfaceShift) : null;
+  const cliff = cutSeaFaces(bands, plants?.data ?? [], route);
+  for (const finish of finishStrips) finish();
 
   // One strip of face: columns along it, each a line of vertices up its profile, evenly
   // spaced along the carved surface. Neighbouring columns can have a row more or less;
@@ -329,6 +340,11 @@ export function buildTerrainMesh(hf, layout, M) {
         }
       }
     }
+    finishStrips.push(() => shadeStrip(cols, at));
+  }
+
+  function shadeStrip(cols, at) {
+    const n = cols.length;
     const pa = [0, 0, 0], pb = [0, 0, 0];
     for (let k = 0; k < n; k++) {
       const col = cols[k], L = cols[Math.max(0, k - 1)], Rt = cols[Math.min(n - 1, k + 1)];
@@ -523,7 +539,6 @@ export function buildTerrainMesh(hf, layout, M) {
   const beachCover = new Float32Array(M * M);
   const floorWeight = new Float32Array(M * M);
   let pushed = 0;
-  const e = f.cell;
   const deposits = new Float32Array(M * M);
   function groundAt(x, y, out) {
     let px = x, py = y, h = heightAt(x, y), covered = 0, contact = 0;
@@ -727,6 +742,7 @@ export function buildTerrainMesh(hf, layout, M) {
     floorVertices.set(v, index);
     return index;
   };
+  cliff.recessGrid(pos, M);
   const gridNrm = gridNormals(pos, M);
   // Refine only low, rising beach-contact cells. Shared fine edges use one
   // evaluator; the surrounding coarse cells split their edges to match. This
@@ -853,7 +869,7 @@ export function buildTerrainMesh(hf, layout, M) {
   index.set(gridIdx); index.set(bandIdx, gridIdx.length);
   bakeRockfallLight(positions, normals, index, rock, gridIdx.length / 3, base, rockfall);
   // (strips and bandPos are for inspecting the faces from node, see PROCESS.md.)
-  return { positions, normals, index, rock, horizon, M, moved: nb, columns: nCols, pushed, surfaceShift, strips: bands.strips, bandPos: bands.pos,
+  return { positions, normals, index, rock, horizon, plants, cliffRoots: cliff.roots, M, moved: nb, columns: nCols, pushed, surfaceShift, strips: bands.strips, bandPos: bands.pos,
     contactCells: fineCount, contactVertices: fineNodes.size, gridTris: gridIdx.length / 3, faceTris: bandIdx.length / 3, ms: Math.round(performance.now() - t0) };
 }
 

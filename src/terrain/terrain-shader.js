@@ -479,11 +479,8 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   tVegW = veg;
 
   float sea = 1.0 - sandZone;
-  float notch = sea * (1.0 - smoothstep(4.5, 6.5, h + (n1 - 0.5) * 2.0));
-  // The dark band at the waterline: higher where the swell hits, ragged along its top.
-  float bandTop = 1.0 + 2.4 * tn(vec2(along * 0.045, 3.1)) + 1.4 * tn(vec2(along * 0.012, 7.7));
-  float ragged = (tfbm(vec2(along * 0.5, h * 1.3), 2.0, fp) - 0.5) * 1.1;
-  float algae = sea * (1.0 - smoothstep(bandTop - 0.25, bandTop + 0.25, h + ragged));
+  // The notch receives a range of long-term wave wash and salt spray.
+  float notch = sea * (1.0 - smoothstep(6.5, 11.0, h));
   float ochre = sandZone * smoothstep(uBeachTop, uBeachTop + 3.0, h) * (1.0 - smoothstep(uBeachTop + 9.0, uBeachTop + 16.0, h));
   float wet = smoothstep(1.1, 0.35, h) * sandZone;
   float detail = smoothstep(0.6, 0.15, fp);               // close-range layers fade out by here
@@ -617,14 +614,29 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     float mineralLight = luma(a.color);
     a.color = mix(a.color, mineralLight * chalk * 1.13, 0.87 * beachWall);
     a.color *= mix(vec3(1.0), vec3(0.86, 0.81, 0.72), seep * recess * beachWall);
-    // The wave-cut notch and the dark wet band at the waterline, from the wet rock scan.
-    if (notch > 0.0) {
+    // The prevailing swell comes from the southwest. Seaward ledges receive
+    // splash higher than sheltered faces, while fractured beds drain unevenly.
+    if (notch > 0.001) {
+      vec2 outMap = vec2(vHorizon.y, -vHorizon.z);
+      if (dot(outMap, outMap) < 0.25) outMap = vec2(N.x, -N.z);
+      float exposure = clamp(0.45 - 0.55 * dot(outMap, vec2(0.643, 0.766)), 0.0, 1.0);
+      float shelter = tn(g * 0.054 + vec2(6.2, 1.8));
+      float pockets = tn(vec2(along * 0.36, bc * 0.61) + 11.2);
+      float washTop = 0.65 + 2.65 * exposure + 1.45 * (shelter - 0.35);
+      float washH = h + 0.92 * (pockets - 0.5) + 0.28 * (SA.a - 0.5);
+      float damp = notch * (1.0 - smoothstep(washTop - 0.85, washTop + 1.2, washH));
+      float algae = damp * smoothstep(0.35, 0.68, 0.62 * pockets + 0.38 * n2)
+                  * (0.42 + 0.55 * (1.0 - exposure));
       Surf wr = triplanar(L_WET, uTile[L_WET], vec2(0.0));
-      // The notch is dark because it is a recess (the mesh carves it); its rock is only a
-      // little stained. The band the waves wet is dark olive-brown.
-      mixSurf(a, wr, max(notch * 0.35, algae));
-      a.color *= mix(vec3(1.0), vec3(0.8, 0.72, 0.52), algae);
-      a.rough = mix(a.rough, 0.35, algae);
+      a.dn = mix(a.dn, a.dn * 0.7 + wr.dn * 0.65, damp);
+      a.color *= mix(vec3(1.0), vec3(0.40, 0.49, 0.50), damp);
+      a.color = mix(a.color, wr.color * vec3(0.70, 0.98, 0.73), algae);
+      a.rough = mix(a.rough, mix(0.56, 0.38, pockets), damp);
+      float salt = smoothstep(washTop + 0.25, washTop + 1.35, washH)
+                 * (1.0 - smoothstep(washTop + 2.4, washTop + 4.6, washH));
+      salt *= notch * smoothstep(0.41, 0.70, 0.60 * shelter + 0.40 * pockets);
+      a.color = mix(a.color, vec3(0.52, 0.50, 0.44), salt * 0.53);
+      a.rough = mix(a.rough, 0.94, salt * 0.50);
     }
     s = a;
   }
