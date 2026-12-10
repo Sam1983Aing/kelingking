@@ -22,6 +22,7 @@
 
 import { buildStrata, strataWarp, strataStrength, coarseAt } from './strata.js';
 import { signedDistance } from './heightfield.js';
+import { bakeRockfallLight } from './rockfall-light.js';
 import { appendRockfall, cliffFootBank, packRockfallHorizon } from './rockfall.js';
 import { sandRelief } from './sand-relief.js';
 
@@ -319,7 +320,9 @@ export function buildTerrainMesh(hf, layout, M) {
           const floor = sandHeightAt(x, y);
           const support = smooth(floor + 0.25, floor + 1.65, h);
           const crown = 1 - smooth(Math.min(24, face.hEdge - 8), Math.min(36, face.hEdge - 2), h);
-          const d = brokenBedRelief(col.x, col.y, h) * weight * support * crown * keep(x, y);
+          const bed = brokenBedRelief(col.x, col.y, h) * support;
+          const ends = northCoveEnds(col.x, col.y, h - floor);
+          const d = (bed + ends) * weight * crown * keep(x, y);
           bands.pos[v] += col.gx * d;
           bands.pos[v + 2] -= col.gy * d;
           bands.rock[v + 2] = Math.max(0, bands.rock[v + 2] + d);
@@ -848,6 +851,7 @@ export function buildTerrainMesh(hf, layout, M) {
   }
   const index = new Uint32Array(gridIdx.length + bandIdx.length);
   index.set(gridIdx); index.set(bandIdx, gridIdx.length);
+  bakeRockfallLight(positions, normals, index, rock, gridIdx.length / 3, base, rockfall);
   // (strips and bandPos are for inspecting the faces from node, see PROCESS.md.)
   return { positions, normals, index, rock, horizon, M, moved: nb, columns: nCols, pushed, surfaceShift, strips: bands.strips, bandPos: bands.pos,
     contactCells: fineCount, contactVertices: fineNodes.size, gridTris: gridIdx.length / 3, faceTris: bandIdx.length / 3, ms: Math.round(performance.now() - t0) };
@@ -965,6 +969,29 @@ function refine(t, h, tooLong, hAt, c = null, cOf = null) {
 }
 
 // ---------------------------------------------------------------- carving
+
+// At the north cove the low notch is interrupted where a thick bed survives
+// down to the deposited beach. Adjacent blocks have lost their drip ledge.
+// Shape the return face and toe together, so the sunlight can reach the recess
+// through the missing piece and stop at the footprint of the surviving one.
+function northCoveEnds(x, y, aboveBeach) {
+  if (x < 122 || x > 186 || y < 232 || y > 292 || aboveBeach < -0.8 || aboveBeach > 23) return 0;
+  const local = smooth(122, 147, x) * (1 - smooth(175, 186, x));
+  const cross = y + 0.22 * (x - 157);
+  const h = aboveBeach;
+  const ramp = smooth(-1.3, -0.15, h);
+  const joint = cross + 0.24 * h;
+  const northButtress = smooth(264.4, 266.1, joint) * (1 - smooth(272.1, 276.8, joint));
+  const southButtress = smooth(241.6, 244.5, joint) * (1 - smooth(247.0, 248.5, joint));
+  const face = 1 - smooth(1.7, 10.5, h);
+  const shelf = 1 - smooth(8.0, 18.5, h);
+  const returnFace = -northButtress * (2.8 * face + 0.9 * shelf)
+                   -southButtress * (2.05 * face + 0.6 * shelf);
+  const tilted = cross - 0.13 * h;
+  const lost = smooth(251.0, 252.9, tilted) * (1 - smooth(258.7, 260.1, tilted));
+  const roof = smooth(0.8, 5.9, h) * (1 - smooth(12.0, 22.0, h));
+  return local * ramp * (returnFace + 3.65 * lost * roof);
+}
 
 // Bed-scale fractures at the foot, measured in metres. Two oblique joint families
 // terminate beds at different distances along the wall. The notch below an
