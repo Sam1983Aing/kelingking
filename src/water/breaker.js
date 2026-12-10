@@ -367,7 +367,6 @@ void main() {
     under = mix(under, max(under, glow * 0.9 + sunThrough * 0.4), lit);
   }
 
-  float NoV = max(dot(N, V), 1e-3);
   float F;
   vec3 refl;
   roughReflect(N, V, sqrt(oc.z), F, refl);
@@ -376,11 +375,10 @@ void main() {
   float downR = smoothstep(0.0, -0.25, reflect(-V, N).y);
   refl = mix(refl, under * 1.6 + uSkyIrr / PI * 0.15, downR);
   vec3 spec = uSunIrr * shadow * sunGlitter(N, V, L, oc.z + stretched * 0.0007);
+  float faceWater = smoothstep(-0.35, 0.28, vWorld.y) * (1.0 - smoothstep(0.78, 1.13, tau));
+  vec3 litBody = litWaveBody(under, N, V, vWorld.y, lip, shadow);
+  under = mix(under, litBody, faceWater);
   vec3 col = under * (1.0 - F) + refl * F + spec;
-  // Sunlight through the thin top of the wave: the same as the sea's (water-shader.js), so
-  // the ribbon and the sea look alike where they have the same shape.
-  float crestGlow = smoothstep(0.3, 1.4, vWorld.y) * pow(1.0 - NoV, 1.5);
-  col += uGordonF * uw.bb / uw.K * uSunIrr * max(L.y, 0.0) * shadow * crestGlow * 0.5;
 
   // White water: the lip's edge tears into foam as it throws; the crest feathers; on impact
   // and in the collapse everything turns white; foam from earlier waves streaks the face. The

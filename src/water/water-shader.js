@@ -601,6 +601,23 @@ vec4 oceanSurface(vec2 p, vec4 sw, float waterDepth) {
   return vec4(s, v, foam);
 }
 
+// Forward-scattered sunlight travels a shorter optical path through a steep crest.
+// Keep the local bed and sediment contribution in the face as the path thins.
+vec3 litWaveBody(vec3 body, vec3 N, vec3 V, float height, float skin, float shadow) {
+  vec3 L = uSunDir;
+  float forward = max(-dot(V.xz, L.xz) / max(length(V.xz) * length(L.xz), 0.001), 0.0);
+  float crest = smoothstep(-0.15, 1.45, height);
+  float oblique = clamp(1.0 - N.y, 0.0, 1.0);
+  float thin = max(skin, smoothstep(0.44, 1.38, height));
+  float path = mix(4.6, 0.34, thin) / max(0.5 + 0.5 * N.y, 0.35);
+  vec3 transmission = exp(-vec3(0.94, 0.18, 0.36) * path);
+  float light = (0.30 + 0.48 * max(L.y, 0.0) + 0.50 * forward * forward)
+              * (0.34 + 1.0 * oblique + 0.42 * crest);
+  vec3 scatter = (uSunIrr * shadow + uSkyIrr * 0.17)
+               * vec3(0.018, 0.065, 0.068) * transmission * light * thin * thin;
+  return body * mix(vec3(0.53, 0.65, 0.77), vec3(0.70, 0.81, 0.88), thin) + scatter;
+}
+
 // The sun's resolved core, near halo and broad sheen have different angular widths.
 // Convolve each lobe with the missing slope variance and preserve its integrated energy.
 float sunGlitter(vec3 N, vec3 V, vec3 L, float variance) {
@@ -871,6 +888,15 @@ void main() {
     float amp = mix(0.006, 0.02, sf.swUp) * smoothstep(0.001, 0.015, sf.film) * sf.sheet * smoothstep(0.3, 0.05, fp);
     slope += gm * amp;
   }
+  // Gravity and the overturning crest stretch short ripples along the rising face.
+  float faceRipple = d.b * (1.0 - sf.sheet) * smoothstep(0.09, 0.55, length(vSurfSlope))
+                   * (1.0 - smoothstep(0.025, 0.24, fp));
+  if (faceRipple > 0.002) {
+    vec2 along = vec2(-uSwellDir.y, uSwellDir.x);
+    vec2 q = vec2(dot(p - sim.ba * simW * 0.4, along), sf.vph * sf.L + wLoc.y);
+    vec2 drag = texture(uOceanB[3], q * vec2(2.5, 0.47) / uOceanL.w).xy;
+    slope += faceRipple * (along * drag.x * 1.45 + uSwellDir * drag.y * 0.38);
+  }
   vec3 N = normalize(vec3(-slope.x, 1.0, slope.y));
   vec3 V = normalize(cameraPosition - vWorld);
   vec3 L = uSunDir;
@@ -895,7 +921,6 @@ void main() {
   float sunY = max(L.y, 0.0);
 
   // Surface reflection and the sun glint.
-  float NoV = max(dot(N, V), 1e-3);
   float F;
   vec3 refl;
   roughReflect(N, V, sub, F, refl);
@@ -916,11 +941,14 @@ void main() {
     vec3 milk = uGordonF * 0.5 * (uSunIrr * sunY * mix(0.4, 1.0, shadow) + uSkyIrr) / PI * vec3(0.9, 0.97, 1.0);
     under = mix(under, milk, bubbles * 0.55);
   }
+  float faceWater = d.b * (1.0 - sf.sheet) * smoothstep(-0.35, 0.28, wLoc.y)
+                  * smoothstep(0.065, 0.32, length(vSurfSlope))
+                  * (1.0 - smoothstep(0.78, 1.13, sf.tau));
+  if (faceWater > 0.001) {
+    vec3 litBody = litWaveBody(under, N, V, wLoc.y, 0.0, shadow);
+    under = mix(under, litBody, faceWater);
+  }
   vec3 col = under * (1.0 - F) + refl * F + spec;
-
-  // Sunlight through the thin top of a steep wave.
-  float crestGlow = smoothstep(0.3, 1.4, sf.h) * pow(1.0 - NoV, 1.5);
-  col += uGordonF * bb / K * uSunIrr * sunY * shadow * crestGlow * 0.5;
 
   // Foam: a lacy pattern thresholded by how much foam this spot should have.
   // (The band at the rock only where the simulation does not reach, and there is rock.)
