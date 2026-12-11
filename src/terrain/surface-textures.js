@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { packSandSteps } from './sand-footprints.js';
+import { packMineralGrains } from './sand-grains.js';
 import { SURFACES } from './surfaces.js';
 
 // A scan that will not load becomes (v11, the standalone file offline) flat, in the scan's own
@@ -54,6 +55,7 @@ export async function loadSurfaceTextures(base = 'assets/textures/', list = SURF
   ]);
   if (list === SURFACES) {
     await packSandSteps(color);
+    packMineralGrains(color);
     // The terrain uses tangent X/Y only. The original roughness and AO maps
     // have the same dimensions, transfer function and filtering as the normals.
     const packed = normal.image.data, masks = mask.image.data;

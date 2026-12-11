@@ -796,21 +796,23 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     // Wind, weather and a few visitors disturb the dry surface without covering it in prints.
     float trample = (1.0 - firm) * (0.38 + 0.27 * smoothstep(0.25, 0.7, 0.65 * tn(g * 0.07 + 5.3) + 0.35 * tn(g * 0.19 + 1.1)));
     Surf sd = Surf(uSandAlb, vec3(0.0), 0.92, 1.0);
-    // Tone: broad patches, drift lines of paler sand, and the pinkish grains of the
-    // foraminifera sorted into streaks. (v10: stronger, and in three colours, whiter, creamier
-    // and a dull grey-beige, so the beach is not one colour everywhere.)
-    float tone = (n2 - 0.5) * 0.16 + (tn(g * 0.31 + 1.7) - 0.5) * 0.12 + (tn(g * 0.045 + 9.0) - 0.5) * 0.16;
-    sd.color *= 1.0 + tone;
-    // (From noise already worked out.)
-    float cream = smoothstep(0.45, 0.75, n2), dull = smoothstep(0.52, 0.78, n1 * 0.6 + (1.0 - n2) * 0.4);
-    sd.color *= mix(vec3(1.0), vec3(1.03, 0.98, 0.9), cream * 0.8) * mix(vec3(1.0), vec3(0.9, 0.88, 0.86), dull * 0.7 * (1.0 - firm));
-    sd.color *= mix(vec3(1.0), vec3(1.035, 0.985, 0.95), smoothstep(0.55, 0.8, tn(vec2(g.x * 0.05, g.y * 0.2) + 8.0)));
-    // Coral grains change brightness and pore roughness at close range, while the broad tone
-    // above stays visible as that detail filters away into the distance.
-    float grainW = (1.0 - smoothstep(0.012, 0.055, fp)) * (1.0 - firm * 0.5);
+    // A raised backshore retains pale blown carbonate. Denser grains are left
+    // in swash-sorted lenses. Their long axis follows the surveyed shore.
+    float inlandM = max(-D.g, 0.0);
+    vec2 beachAxes = vec2(g.y + 0.18 * g.x, inlandM);
+    float longDeposit = tn(beachAxes * vec2(0.044, 0.115) + vec2(3.7, 15.2));
+    float channels = tn(beachAxes * vec2(0.16, 0.38) + vec2(7.4, 2.9) + longDeposit * 1.7);
+    float shellFraction = smoothstep(0.28, 0.76, 0.60 * longDeposit + 0.23 * n2 + 0.17 * channels);
+    float lag = smoothstep(0.37, 0.78, 0.63 * channels + 0.37 * (1.0 - longDeposit));
+    float backshore = smoothstep(5.0, 25.0, inlandM);
+    float mineral = lag * mix(0.84, 0.55, backshore);
+    float openBeach = smoothstep(2.5, 7.5, vFoot);
+    vec3 baseDeposit = mix(vec3(0.81, 0.77, 0.69), vec3(1.06, 1.055, 1.025), shellFraction);
+    baseDeposit *= mix(vec3(1.0), vec3(0.70, 0.66, 0.60), mineral);
+    sd.color *= mix(vec3(1.0), baseDeposit, openBeach);
+    float grainW = 1.0 - smoothstep(0.008, 0.04, fp);
     float grain = tn(g * 8.5 + 11.7);
-    sd.color *= 1.0 + (grain - 0.5) * 0.075 * grainW;
-    sd.rough = clamp(sd.rough + (grain - 0.5) * 0.09 * grainW, 0.75, 1.0);
+    sd.color *= 1.0 + (grain - 0.5) * 0.09 * grainW;
     // From further off, the aerial scan's variation in colour (its ripples are too small to
     // see from there; up close they came out half a metre apart, which the photos do not show).
     float farW = smoothstep(0.03, 0.12, fp);
@@ -852,7 +854,13 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
           a.dn *= 1.0 - firm * 0.7;
         }
       }
-      sd.color *= mix(vec3(1.0), a.color / uSandAlb, nearW * 0.85);
+      // Preserve the contrast of the physical grain scan in linear light.
+      // Coarser dark fragments survive in sheltered deposits between the pale grains.
+      vec3 scanRatio = max(vec3(0.04), a.color / uSandAlb);
+      float scannedDark = 1.0 - smoothstep(0.57, 0.98, dot(scanRatio, vec3(0.22, 0.70, 0.08)));
+      float minerals = openBeach * grainW * scannedDark * mix(0.22, 0.48, lag);
+      scanRatio *= mix(vec3(1.0), vec3(0.62, 0.55, 0.49), minerals);
+      sd.color *= mix(vec3(1.0), scanRatio, nearW * 0.96);
       sd.dn = a.dn * nearW;
       sd.rough = mix(sd.rough, a.rough, nearW);
       sd.ao = mix(1.0, a.ao, nearW * 0.7);
@@ -981,6 +989,29 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
       // kept alive to the lighting costs this shader a lot, whatever it does.)
       vec3 Vs = normalize(cameraPosition - P);
       sd.ao *= (1.0 - 0.3 * cav) * mix(1.0, 0.62 + 0.38 * smoothstep(0.06, 0.4, Vs.y), trample * reliefW);
+    }
+    // Millimetre-scale grains and the broken shell fraction, attached to map
+    // coordinates. The normal, pale flake and mineral colour share one bed.
+    float grainRead = (1.0 - smoothstep(0.005, 0.020, fp)) * (1.0 - 0.63 * firm);
+    float grainTextureSize = float(textureSize(uSurfColor, 0).x);
+    if (grainRead > 0.005 && grainTextureSize >= 1024.0) {
+      const mat2 bearing = mat2(0.8, -0.6, 0.6, 0.8);
+      vec2 grainSite = bearing * g / 0.36 + vec2(0.37 * n1, 0.49 * n2);
+      vec2 grainUV = (vec2(16.0) + 480.0 * fract(grainSite)) / grainTextureSize;
+      float k = 480.0 / (0.36 * grainTextureSize);
+      vec2 dx = k * bearing * vec2(triDx.x, -triDx.z);
+      vec2 dy = k * bearing * vec2(triDy.x, -triDy.z);
+      vec2 tile = vec2(512.0, 0.0) / grainTextureSize;
+      float grainTone = textureGrad(uSurfColor, vec3(grainUV, 4.0), dx, dy).a * 2.0 - 1.0;
+      vec2 slopes = vec2(textureGrad(uSurfColor, vec3(grainUV + tile, 4.0), dx, dy).a,
+                         textureGrad(uSurfColor, vec3(grainUV + tile.yx, 4.0), dx, dy).a) * 2.0 - 1.0;
+      float mineralType = textureGrad(uSurfColor, vec3(grainUV + tile + tile.yx, 4.0), dx, dy).a * 2.0 - 1.0;
+      float heavy = max(-mineralType, 0.0), flake = max(mineralType, 0.0);
+      float localShare = grainRead * mix(0.65, 1.0, lag);
+      sd.color *= 1.0 + localShare * (grainTone * 1.05 - vec3(0.10, 0.24, 0.30) * heavy + vec3(0.00, 0.04, 0.12) * flake);
+      vec2 grainSlope = transpose(bearing) * slopes;
+      sd.dn += vec3(-grainSlope.x, 0.0, grainSlope.y) * localShare * 0.70;
+      sd.rough = clamp(sd.rough + localShare * (0.045 * heavy - 0.12 * flake), 0.58, 1.0);
     }
     // Further off, where a print is smaller than a few pixels: trodden sand as a mottle of
     // slightly darker and lighter patches, so the beach still has a grain going into the distance.
