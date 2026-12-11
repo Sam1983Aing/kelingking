@@ -21,7 +21,6 @@ uniform float uClay;
 uniform float uBeachTop;
 uniform sampler2DArray uSurfColor;
 uniform sampler2DArray uSurfNormal;
-uniform sampler2DArray uSurfMask;
 uniform vec3 uGain[${NS}];
 uniform float uTile[${NS}];
 uniform vec3 uSandAlb;     // the beach's dry sand, linear (surfaces.js)
@@ -140,6 +139,18 @@ float groundShadow(vec3 P, vec3 N) {
 
 uniform highp sampler2DShadow uCliffDepth;
 uniform mat4 uCliffShadowMatrix;
+uniform highp sampler2DShadow uRockfallDepth;
+uniform mat4 uRockfallMatrix;
+
+// Smaller than a pixel in the cliff atlas, a sliver of shadow can still cover
+// several centimetres of sand. The stones have their own fitted projection.
+float looseStoneSun(vec3 p, vec3 n) {
+  if (tSandW < 0.02 || p.y < 1.2 || p.y > uBeachTop + 5.0 || uSunDirW.y < 0.02) return 1.0;
+  vec4 q = uRockfallMatrix * vec4(p + n * 0.009 + uSunDirW * 0.008, 1.0);
+  vec3 uvz = q.xyz * 0.5 + 0.5;
+  if (q.w < 0.5 || any(lessThanEqual(uvz, vec3(0.0))) || any(greaterThanEqual(uvz, vec3(1.0)))) return 1.0;
+  return texture(uRockfallDepth, uvz);
+}
 
 // Sample the sun-facing depth of the real undercuts and fallen blocks. The
 // light's camera covers the beach. Keep the wider terrain horizon beyond it.
@@ -235,7 +246,6 @@ void sampleProj(int layer, vec2 uv, vec2 gx, vec2 gy, vec3 axisU, vec3 axisV, fl
   vec4 pbr = textureGrad(uSurfNormal, vec3(uv, float(layer)), gx, gy);
   vec2 n = pbr.xy * 2.0 - 1.0;
   vec2 m = pbr.ba;
-  if (layer > L_WET) m = textureGrad(uSurfMask, vec3(uv, float(layer)), gx, gy).rg;
   s.color += c * w;
   s.dn += (axisU * n.x + axisV * n.y) * w;
   s.rough += m.r * w;
@@ -319,11 +329,12 @@ Surf topLayer(int layer, float tile, vec2 rot, vec2 off, bool withColor) {
   vec2 q = R * triP.xz / tile + off;
   vec2 gx = R * triDx.xz / tile, gy = R * triDy.xz / tile;
   Surf s = Surf(vec3(0.0), vec3(0.0), 0.9, 1.0);
-  vec3 n = textureGrad(uSurfNormal, vec3(q, float(layer)), gx, gy).xyz * 2.0 - 1.0;
+  vec4 pbr = textureGrad(uSurfNormal, vec3(q, float(layer)), gx, gy);
+  vec2 n = pbr.xy * 2.0 - 1.0;
   s.dn = vec3(rot.x, 0.0, -rot.y) * n.x + vec3(-rot.y, 0.0, -rot.x) * n.y;
   if (withColor) {
     s.color = textureGrad(uSurfColor, vec3(q, float(layer)), gx, gy).rgb * uGain[layer];
-    vec2 m = textureGrad(uSurfMask, vec3(q, float(layer)), gx, gy).rg;
+    vec2 m = pbr.ba;
     s.rough = m.r; s.ao = m.g;
   }
   return s;
@@ -990,7 +1001,7 @@ export const TERRAIN_COLOR = /* glsl */ `
   float tFp = max(length(fwidth(vWorldPos)), 0.005);
   diffuseColor.rgb = terrainSurface(vWorldPos, tN, tFp);
   // Under the crowns: the sun gets through the gaps, and green through the leaves.
-  tShadow = cliffMeshSun(vWorldPos, tN) * tFineShadow * (1.0 - 0.8 * tCanopy);
+  tShadow = min(cliffMeshSun(vWorldPos, tN), looseStoneSun(vWorldPos, tN)) * tFineShadow * (1.0 - 0.8 * tCanopy);
   // Cloud shadows only reach the island when the clear sky over it is small (main.js sets
   // this); by default the island sits in sun, as on the photo day.
 #ifdef TERRAIN_CLOUDS

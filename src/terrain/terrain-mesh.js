@@ -99,7 +99,6 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
     uSwashRect: { value: new THREE.Vector3(0, 0, 1) },
     uSurfColor: { value: null },
     uSurfNormal: { value: null },
-    uSurfMask: { value: null },
     uGain: { value: surfaceGains().map((g) => new THREE.Vector3(...g)) },
     uTile: { value: SURFACES.map((s) => s.tile) },
     // Ground that bounces light up: sea (with the sky it reflects), and the sand and scrub
@@ -160,7 +159,6 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
   function setSurfaces(t) {
     uniforms.uSurfColor.value = t.color;
     uniforms.uSurfNormal.value = t.normal;
-    uniforms.uSurfMask.value = t.mask;
   }
 
   function setData(texture, extent, beachTop) {

@@ -2,14 +2,22 @@
 // the source table. The fall follows the *carved* foot if the mesh resolution changes.
 // Each block entry is metres along and out from the foot, length, width, height and turn (deg).
 const FALLS = [
-  { at: [159, 258], seed: 261, chips: 45, blocks: [
+  { at: [159, 258], seed: 261, chips: 45,
+    runout: { seed: 1087, reach: 10.8, drift: -1.55, spread: 3.5, chips: 72, blocks: [
+      [-1.4,6.68,3.74,1.80,0.94,48], [1.82,5.42,1.45,0.94,0.60,-49],
+      [-3.22,5.76,1.21,0.78,0.48,73], [0.65,9.53,1.31,0.75,0.41,-24]] },
+    blocks: [
     [0, 2.25, 2.75, 1.95, 1.62, 41], [-2.1, 1.54, 1.36, 0.96, 0.70, -25],
     [1.65, 1.05, 1.46, 0.93, 0.68, 70], [2.60, 2.65, 1.10, 0.72, 0.39, 16],
     [-1.26, 3.65, 1.02, 0.79, 0.55, -64]] },
   { at: [145, 278], seed: 39, chips: 22, blocks: [
     [0, 1.87, 2.2, 1.18, 0.82, -36], [-1.58, 2.54, 1.18, 0.94, 0.49, 71],
     [1.12, 0.96, 0.96, 0.59, 0.67, 15]] },
-  { at: [130, 209], seed: 451, chips: 30, blocks: [
+  { at: [130, 209], seed: 451, chips: 30,
+    runout: { seed: 729, reach: 8.9, drift: 1.65, spread: 3.0, chips: 51, blocks: [
+      [0.65,6.48,2.22,1.36,0.85,-54], [-1.85,4.96,1.10,0.72,0.41,27],
+      [2.53,7.37,1.4,0.68,0.58,36]] },
+    blocks: [
     [0, 1.80, 2.63, 1.45, 0.97, -37], [1.61, 2.88, 1.04, 0.77, 0.53, 48],
     [-1.50, 1.03, 1.28, 0.91, 0.70, 22], [0.82, 3.69, 0.82, 0.54, 0.45, -72]] },
   { at: [131, 170], seed: 819, chips: 28, blocks: [
@@ -36,6 +44,29 @@ export function cliffFootBank(x, y, distance) {
   const seam = 0.5 + 0.5 * Math.sin(x * 0.256 - y * 0.145 + Math.sin(y * 0.23));
   const base = (0.32 + 0.57 * seam) * (1 - smoothstep(0, 1.8 + 1.08 * seam, distance));
   return base + thickness * (1 - smoothstep(0, 3.0 + 2.3 * thickness, distance));
+}
+
+const DISTAL_DEPOSITS = [
+  // east, north, down-slope axis, length and width, settled thickness
+  [152.48, 254.42, -0.91, -0.41, 2.38, 1.47, 0.28],
+  [151.14, 255.70, -0.99, -0.14, 2.07, 1.12, 0.14],
+  [124.13, 212.31, -0.81, 0.58, 2.30, 1.35, 0.21],
+];
+
+// Thin tongues of buried grit accumulate against the distal slabs. Heights are
+// metres over the preceding beach, with the toe and outer shoulder feathering
+// into the dry sand. They stop before the beach walking line and the swash.
+export function runoutDeposit(x, y) {
+  let fill = 0;
+  for (const [cx,cy,dx,dy,length,width,rise] of DISTAL_DEPOSITS) {
+    const xx=x-cx, yy=y-cy;
+    if (Math.abs(xx)>3.3 || Math.abs(yy)>3.3) continue;
+    const t=(xx*dx+yy*dy)/length;
+    const side=(dy*xx-dx*yy)/width-0.24*t*t;
+    const d2=t*t+side*side;
+    if (d2 < 1) fill = Math.max(fill,rise*(1-d2)*(1-d2));
+  }
+  return fill;
 }
 
 function smoothstep(lo, hi, x) {
@@ -471,6 +502,22 @@ export function appendRockfall({bands, toes, beachHeightAt, route, pos, gridIdx}
       const width = length * (0.42 + 0.42*rand());
       const height = width * (0.44 + 0.70*rand());
       add(along, out, length, width, height, 165*rand()-82, true);
+    }
+    // Two scarps shed a longer slide. The widest slabs keep their bed planes
+    // after landing. Finer fragments stop on two diverging, gently bending tongues.
+    const run = fall.runout;
+    if (!run) continue;
+    state = run.seed;
+    for (const slab of run.blocks) add(...slab,false);
+    for (let k=0; k<run.chips; k++) {
+      const u = rand(), out = 3.30 + (run.reach-3.30)*u;
+      const end = rand()<0.68 ? -1 : 1;
+      const branch = end*(0.42+1.19*u) + run.drift*u*u;
+      const along = branch + (rand()+rand()-1)*run.spread*(0.45+0.55*u);
+      const length = 0.21 + (0.72-0.20*u)*rand()**1.45;
+      const width = length*(0.44+0.42*rand());
+      const height = width*(0.47+0.69*rand());
+      add(along,out,length,width,height,rand()*155-78,true);
     }
   }
   return {runs,placed};

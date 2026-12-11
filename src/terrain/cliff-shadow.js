@@ -1,6 +1,7 @@
 // Sun visibility for the undercuts and loose blocks around the beach. A
 // heightfield cannot represent two pieces of limestone above the same point.
 import * as THREE from 'three';
+import { createRockfallShadow } from './rockfall-shadow.js';
 
 export function createCliffShadow(renderer) {
   const size = 2048;
@@ -25,6 +26,7 @@ export function createCliffShadow(renderer) {
   const caster = new THREE.Mesh(undefined, material);
   caster.frustumCulled = false;
   scene.add(caster);
+  const loose = createRockfallShadow(renderer, scene, caster);
   let currentGeometry = null;
   const previousSun = new THREE.Vector3();
   function update(geometry, sun) {
@@ -44,8 +46,9 @@ export function createCliffShadow(renderer) {
     } finally {
       renderer.setRenderTarget(previous);
     }
+    loose.update(geometry, sun);
     currentGeometry = geometry;
     previousSun.copy(sun);
   }
-  return { depth, matrix, update };
+  return { depth, matrix, loose, update };
 }

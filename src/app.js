@@ -198,6 +198,8 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   const cliffShadow = createCliffShadow(renderer);
   terrain.uniforms.uCliffDepth = { value: cliffShadow.depth };
   terrain.uniforms.uCliffShadowMatrix = { value: cliffShadow.matrix };
+  terrain.uniforms.uRockfallDepth = { value: cliffShadow.loose.depth };
+  terrain.uniforms.uRockfallMatrix = { value: cliffShadow.loose.matrix };
   scene.add(terrain.mesh);
   if (params.get('bounce') === '0') terrain.uniforms.uBounceAlb.value.forEach((v) => v.set(0, 0, 0));
   // Cloud shadows on the island only when clouds can get over it (the ground shader leaves

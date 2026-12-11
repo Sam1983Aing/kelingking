@@ -25,7 +25,7 @@ import { scatterPlants } from '../veg/scatter.js';
 import { cutSeaFaces } from './sea-face-fractures.js';
 import { signedDistance } from './heightfield.js';
 import { bakeRockfallLight } from './rockfall-light.js';
-import { appendRockfall, cliffFootBank, packRockfallHorizon } from './rockfall.js';
+import { appendRockfall, cliffFootBank, packRockfallHorizon, runoutDeposit } from './rockfall.js';
 import { sandRelief } from './sand-relief.js';
 
 export function buildTerrainMesh(hf, layout, M) {
@@ -665,7 +665,7 @@ export function buildTerrainMesh(hf, layout, M) {
     }
     const distance = Math.sqrt(d2);
     const fill = distance < 6 ? cliffFootBank(x, y, distance) : 0;
-    return h + clear * smooth(1.8, 2.4, h) * fill;
+    return h + clear * smooth(1.8, 2.4, h) * (fill + runoutDeposit(x, y));
   }
   // At the strip ends, a thin sand veneer joins the same deposited bank.
   // Its mask is measured against the final bank height, never against the

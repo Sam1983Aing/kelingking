@@ -52,11 +52,10 @@ export async function loadSurfaceTextures(base = 'assets/textures/', list = SURF
     arrayTexture('mask', 1024, THREE.NoColorSpace, base, list),
   ]);
   if (list === SURFACES) {
-    // The rock scans use tangent X/Y only. The original roughness and AO maps
+    // The terrain uses tangent X/Y only. The original roughness and AO maps
     // have the same dimensions, transfer function and filtering as the normals.
     const packed = normal.image.data, masks = mask.image.data;
-    const stop = 3 * normal.image.width * normal.image.height * 4;
-    for (let i = 0; i < stop; i += 4) {
+    for (let i = 0; i < packed.length; i += 4) {
       packed[i + 2] = masks[i];
       packed[i + 3] = masks[i + 1];
     }
