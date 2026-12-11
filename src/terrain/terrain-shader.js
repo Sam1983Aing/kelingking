@@ -170,6 +170,52 @@ vec3 sandScoop(vec2 at) {
   return vec3(z * z * (3.0 - 2.0 * z), (6.0 / 0.47) * z * (1.0 - z) * v.yz);
 }
 
+// Sand retains only the maximum runup above 0.30 m at still-water height.
+// A contributing wave clears its front lobes (at most 0.0625 m), so its
+// velocity, thickness, drainage and lobe shape cannot change this deposit.
+float sandPriorReach(vec2 p) {
+  float clock = waveClock(uTime - uPeriod) / uPeriod;
+  float jag = shoreJag(p);
+  float i0 = floor(clock + jag);
+  float reach = 0.30;
+  for (int k = -3; k <= 1; k++) {
+    float idx = i0 + float(k);
+    float arrival = idx - jag;
+    // Only evaluate the nonlinear timing wobble at a possible leading edge.
+    if (clock < arrival - 0.06) continue;
+    if (clock < arrival + 0.06) {
+      float wob = swNoise(p * 0.03 + idx * 5.13) - 0.5;
+      if (clock < arrival - 0.12 * wob) continue;
+    }
+    float big = setSize(idx) * mix(0.6, 1.2, swNoise(p * 0.04 + idx * 7.31));
+    float runup = uRunup * (0.45 + 0.55 * big) * (0.78 + 0.44 * swNoise(p * 0.09 + idx * 3.7));
+    reach = max(reach, runup);
+  }
+  return reach;
+}
+
+// Water stores seconds since the sheet left each texel. Absorption is
+// exponential: convert each center to retained pore water and surface
+// film before interpolating the mixture on the sandy bed.
+vec2 sandPoreResponse(vec2 g, float retention, float drainage) {
+  ivec2 size = textureSize(uSwashMap, 0);
+  vec2 uv = (g - uSwashRect.xy) / uSwashRect.z;
+  vec2 cell = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size) - 1.0001);
+  float rim = smoothstep(0.0, 0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  ivec2 p = clamp(ivec2(floor(cell)), ivec2(0), size - 2);
+  vec2 t = fract(cell);
+  vec4 weights = vec4((1.0 - t.x) * (1.0 - t.y), t.x * (1.0 - t.y),
+                      (1.0 - t.x) * t.y, t.x * t.y);
+  vec4 age = max(-vec4(texelFetch(uSwashMap, p, 0).b,
+                       texelFetch(uSwashMap, p + ivec2(1, 0), 0).b,
+                       texelFetch(uSwashMap, p + ivec2(0, 1), 0).b,
+                       texelFetch(uSwashMap, p + ivec2(1, 1), 0).b), 0.0);
+  age = mix(vec4(60.0), age, rim);
+  vec4 pores = (1.0 - smoothstep(46.0, 60.0, age)) * exp(-age / retention);
+  vec4 film = exp(-age / drainage) * smoothstep(0.12, 0.78, pores);
+  return vec2(dot(weights, pores), dot(weights, film));
+}
+
 vec4 tData(vec2 g) {
   vec2 uv = (g - uExtent.xy) / uExtent.z;
   vec4 d = texture2D(uData, clamp(uv, 0.0, 1.0));
@@ -415,6 +461,14 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   // Triplanar frame.
   triP = P; triDx = dFdx(P); triDy = dFdy(P);
   vec3 Ng = normalize(cross(triDx, triDy));   // the triangle's own normal
+  // Where the low sand grid meets the submerged grid, neighboring vertices
+  // can turn the smooth normal underneath an otherwise upward-facing floor.
+  // The triangle's own slope is reliable on this exposed sandy foreshore.
+  if (abs(h) < 0.48 && carveM < 0.01 && vFoot >= 0.0 && D.b > 0.94 && Ng.y > 0.90) {
+    float agreement = smoothstep(0.72, 0.95, dot(N, Ng));
+    N = normalize(mix(Ng, N, agreement));
+    up = N.y;
+  }
   // A fixed strike in map metres keeps joints and runoff from following the
   // interpolated normal around every bump in a concave wall.
   float along = dot(g, vec2(0.81, 0.59));
@@ -757,7 +811,6 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     // ragged line between.
     // Drainage is slower in fine carbonate deposits and faster on coarse shell sand.
     // The mapped edge, film thickness and drying age come from the actual running sheets.
-    float fines = 0.64 * tn(g * 0.092 + vec2(7.1, 4.2)) + 0.36 * tn(g * 0.43 - 5.8);
     float hs = h + (n1 - 0.5) * 0.15;
     float top = uRunup * (1.20 + 0.24 * (n2 - 0.5));
     float firm = 1.0 - smoothstep(top - 0.16, top + 0.43, hs);
@@ -768,33 +821,51 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     if (h < uRunup * 1.85 + 0.4 && h > SW_RUNDOWN - 0.15 && sandZone > 0.0) {
 #endif
       vec4 sheet = swashMap(g);
-      float age = max(0.0, -sheet.z);
       float covered = smoothstep(-0.002, 0.004, sheet.x);
-      float memory = (1.0 - smoothstep(46.0, 60.0, age)) * exp(-age / mix(19.0, 43.0, fines));
-      vec2 downhill = vec2(N.x, -N.z);
-      downhill /= max(0.055, length(downhill));
-      vec4 below = swashMap(g + downhill * mix(0.38, 1.4, fines));
-      float belowAge = max(-below.z, 0.0);
-      float fringe = (1.0 - smoothstep(36.0, 60.0, belowAge)) * exp(-belowAge / 32.0);
-      // A bigger set can leave a damp trace above this sheet. Read the reach of
-      // completed waves from the same runup model, sampled at still-water height.
-      // Fixed variations in capillary rise feather the upper edge of the deposit.
-      float priorReach = swashAt(g, 0.0, uTime - uPeriod, uPeriod, 3).reach;
-      float sorting = fines - 0.5;
-      float upper = max(0.3, priorReach) + 0.075 + sorting * 0.23;
-      float oldDamp = 1.0 - smoothstep(upper - 0.15, upper + 0.17, h);
-      float table = 1.0 - smoothstep(0.08, 0.58, h);
-      wetS = max(max(covered, table), max(memory, max(0.55 * fringe, 0.64 * oldDamp)));
-      float pores = tn(g * 3.1 + vec2(11.2, 1.6));
-      float drains = mix(0.9, 4.8, clamp(0.7 * fines + 0.3 * pores, 0.0, 1.0));
-      float surfaceWater = exp(-age / drains) * smoothstep(0.12, 0.78, memory);
-      float poreBreak = mix(0.42, 1.0, smoothstep(-0.06, 0.17, fines - 0.44 + (pores - 0.5) * 0.76));
-      tGloss = (1.0 - covered) * surfaceWater * poreBreak;
+      if (covered >= 1.0) {
+        wetS = 1.0;
+      } else {
+        float fines = 0.64 * tn(g * 0.092 + vec2(7.1, 4.2)) + 0.36 * tn(g * 0.43 - 5.8);
+        float pores = tn(g * 3.1 + vec2(11.2, 1.6));
+        float drains = mix(0.9, 4.8, clamp(0.7 * fines + 0.3 * pores, 0.0, 1.0));
+        vec2 deposit = vec2(0.0);
+        if (sheet.z >= 0.0) deposit = vec2(1.0);
+        else if (sheet.z > -60.0) deposit = sandPoreResponse(g, mix(19.0, 43.0, fines), drains);
+        wetS = max(max(covered, 1.0 - smoothstep(0.08, 0.58, h)), deposit.x);
+        // The neighbouring sheet contributes at most 0.55 to this maximum.
+        if (wetS < 0.55) {
+          vec2 downhill = vec2(N.x, -N.z);
+          downhill /= max(0.055, length(downhill));
+          vec4 below = swashMap(g + downhill * mix(0.38, 1.4, fines));
+          float belowAge = max(-below.z, 0.0);
+          float fringe = (1.0 - smoothstep(36.0, 60.0, belowAge)) * exp(-belowAge / 32.0);
+          wetS = max(wetS, 0.55 * fringe);
+        }
+        if (wetS < 0.64) {
+          // setSize <= 1.35. The largest prior runup is below 1.64 times
+          // uRunup, even with the strongest local wave and shore variations.
+          float sorting = fines - 0.5;
+          float lowest = 0.30 + 0.075 + sorting * 0.23;
+          float highest = max(0.30, 1.64 * uRunup) + 0.075 + sorting * 0.23;
+          if (h <= lowest - 0.15) wetS = 0.64;
+          else if (h < highest + 0.17) {
+            float upper = sandPriorReach(g) + 0.075 + sorting * 0.23;
+            float oldDamp = 1.0 - smoothstep(upper - 0.15, upper + 0.17, h);
+            wetS = max(wetS, 0.64 * oldDamp);
+          }
+        }
+        if (deposit.y > 0.0) {
+          float poreBreak = mix(0.42, 1.0, smoothstep(-0.06, 0.17, fines - 0.44 + (pores - 0.5) * 0.76));
+          tGloss = (1.0 - covered) * deposit.y * poreBreak;
+        }
+      }
     } else if (h < 0.0) wetS = 1.0;
     // (Single octaves of noise here: the sand covers most of the frame on the beach, and at
     // these scales the eye cannot tell them from fbm.)
     // Wind, weather and a few visitors disturb the dry surface without covering it in prints.
-    float trample = (1.0 - firm) * (0.38 + 0.27 * smoothstep(0.25, 0.7, 0.65 * tn(g * 0.07 + 5.3) + 0.35 * tn(g * 0.19 + 1.1)));
+    float trample = 0.0;
+    if (firm < 1.0)
+      trample = (1.0 - firm) * (0.38 + 0.27 * smoothstep(0.25, 0.7, 0.65 * tn(g * 0.07 + 5.3) + 0.35 * tn(g * 0.19 + 1.1)));
     Surf sd = Surf(uSandAlb, vec3(0.0), 0.92, 1.0);
     // A raised backshore retains pale blown carbonate. Denser grains are left
     // in swash-sorted lenses. Their long axis follows the surveyed shore.
@@ -832,16 +903,20 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
       // (The second sampling and the firm sand only where a pixel is small enough to tell:
       // from the trail above, one sampling of the trampled scan is all the eye gets.)
       float close = 1.0 - smoothstep(0.015, 0.03, fp);
-      Surf a = topLayer(L_SAND_DRY, uTile[L_SAND_DRY], vec2(1.0, 0.0), vec2(0.0), true);
+      Surf a = Surf(uSandAlb, vec3(0.0), 0.9, 1.0);
+      // On fully packed close sand the firm scan supplies all four values.
+      if (firm < 1.0 || close <= 0.0) {
+        a = topLayer(L_SAND_DRY, uTile[L_SAND_DRY], vec2(1.0, 0.0), vec2(0.0), true);
 #ifdef SKIP_SANDB
-      if (false) {
+        if (false) {
 #else
-      if (close > 0.0) {
+        if (close > 0.0) {
 #endif
-        Surf b = topLayer(L_SAND_DRY, uTile[L_SAND_DRY] * 1.37, vec2(0.8, 0.6), vec2(0.31, 0.77), true);
-        mixSurf(a, b, smoothstep(0.3, 0.7, tn(g * 0.33 + 2.0)) * close);
+          Surf b = topLayer(L_SAND_DRY, uTile[L_SAND_DRY] * 1.37, vec2(0.8, 0.6), vec2(0.31, 0.77), true);
+          mixSurf(a, b, smoothstep(0.3, 0.7, tn(g * 0.33 + 2.0)) * close);
+        }
+        a.dn *= mix(0.50, 0.90, trample);
       }
-      a.dn *= mix(0.50, 0.90, trample);
       if (firm > 0.001) {
         if (close > 0.0) {
           Surf fs = topLayer(L_SAND_FIRM, uTile[L_SAND_FIRM], vec2(0.6, -0.8), vec2(0.13, 0.4), true);
@@ -886,22 +961,26 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
       float lumpH = loose * ((drift.x - 0.5) * 0.075 - 0.103 * hollow * hollow);
       vec2 slope = loose * transpose(wind) * (l1.yz * vec2(0.65, 1.1) * (0.206 * hollow)
                                      + drift.yz * vec2(0.23, 0.37) * 0.075);
-      vec2 mapX = vec2(triDx.x, -triDx.z);
-      vec2 mapY = vec2(triDy.x, -triDy.z);
-      mat2 bedFrame = mat2(rippleAlong.x, rippleAcross.x, rippleAlong.y, rippleAcross.y);
-      vec2 bed = bedFrame * g;
-      vec2 bedX = bedFrame * mapX;
-      vec2 bedY = bedFrame * mapY;
-      vec3 waves = sandRipplePacket(bed, bedX, bedY, vec2(18.19, 31.73))
-                 + sandRipplePacket(bed, bedX, bedY, vec2(71.36, 52.40)) * 0.64;
       float exposed = smoothstep(-0.08, 0.42, h) * (1.0 - smoothstep(2.3, 3.2, h));
-      float packetW = exposed * (0.43 + 0.57 * firm) * (1.0 - 0.39 * trample);
-      slope += packetW * (waves.y * rippleAlong + waves.z * rippleAcross);
-      lumpH += packetW * waves.x;
-      sd.color *= 1.0 + (drift.x - 0.5) * 0.16 * (1.0 - firm);
-      // A slightly finer, darker fraction settles in a trough. Its colour
-      // follows deposition while the actual normal supplies directional light.
-      sd.color *= 1.0 - min(0.055, max(0.0, -waves.x) * packetW * 6.0);
+      if (exposed > 0.0) {
+        vec2 mapX = vec2(triDx.x, -triDx.z);
+        vec2 mapY = vec2(triDy.x, -triDy.z);
+        mat2 bedFrame = mat2(rippleAlong.x, rippleAcross.x, rippleAlong.y, rippleAcross.y);
+        vec2 bed = bedFrame * g;
+        vec2 bedX = bedFrame * mapX;
+        vec2 bedY = bedFrame * mapY;
+        vec3 waves = sandRipplePacket(bed, bedX, bedY, vec2(18.19, 31.73))
+                   + sandRipplePacket(bed, bedX, bedY, vec2(71.36, 52.40)) * 0.64;
+        float packetW = exposed * (0.43 + 0.57 * firm) * (1.0 - 0.39 * trample);
+        slope += packetW * (waves.y * rippleAlong + waves.z * rippleAcross);
+        lumpH += packetW * waves.x;
+        sd.color *= 1.0 + (drift.x - 0.5) * 0.16 * (1.0 - firm);
+        // A slightly finer, darker fraction settles in a trough. Its colour
+        // follows deposition while the actual normal supplies directional light.
+        sd.color *= 1.0 - min(0.055, max(0.0, -waves.x) * packetW * 6.0);
+      } else {
+        sd.color *= 1.0 + (drift.x - 0.5) * 0.16 * (1.0 - firm);
+      }
       // Loose hollows and displaced lips are tens of centimetres across.
       // Warping both by the *same* coarse deposits keeps their mass paired.
       float contourW = loose * (1.0 - smoothstep(0.07, 0.24, fp));
