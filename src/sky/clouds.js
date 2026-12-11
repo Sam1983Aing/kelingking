@@ -78,10 +78,23 @@ function makeWeather(p) {
   const N = WEATHER_SIZE, km = p.period / N;
   const layerKm = p.top - p.base;
   const R = new Float32Array(N * N), G = new Float32Array(N * N), B = new Float32Array(N * N), H = new Float32Array(N * N);
+  // Distance to a conservative horizontal bound for every weather lobe, in km.
+  // This coarse CPU map shares the existing weather texture. No extra GPU lookup.
+  const M = 128, stride = p.period / M, reach = 4;
+  const clearance = new Float32Array(M * M).fill(reach);
   const rand = mulberry32(p.seed * 9973 + 1);
   // Clusters: a slow field (a lattice every 8 km) that says where the sky is busy.
   const busy = valueNoise2(rand, Math.round(p.period / 8));
   const blob = (cx, cy, r, h, peak = h) => {
+    const extent = (reach + r) / stride;
+    const ix = cx / stride - 0.5, iz = cy / stride - 0.5;
+    for (let j = Math.ceil(iz - extent); j <= iz + extent; j++) {
+      for (let i = Math.ceil(ix - extent); i <= ix + extent; i++) {
+        const k = ((j % M + M) % M) * M + (i % M + M) % M;
+        const dx = (i - ix) * stride, dz = (j - iz) * stride;
+        clearance[k] = Math.min(clearance[k], Math.sqrt(dx * dx + dz * dz) - r);
+      }
+    }
     const rr = Math.ceil(r / km) + 1;
     const ci = cx / km, cj = cy / km;
     for (let j = Math.floor(cj - rr); j <= cj + rr; j++) {
@@ -182,7 +195,12 @@ function makeWeather(p) {
       R[k] *= 1 - 0.97 * west * south * (1 - far);
     }
     data[k * 4] = Math.round(R[k] * 255);
-    data[k * 4 + 1] = Math.round(G[k] * 255);
+    // Empty texels have no parent height in alpha. Store their safe travel distance
+    // in the unused green height channel. Subtract a half cell diagonal and one
+    // weather texel before quantization so interpolation never skips a narrow lobe.
+    const ci = Math.floor(x / stride), cj = Math.floor(z / stride);
+    const safeKm = Math.max(0, clearance[cj * M + ci] - stride * 0.707107 - km);
+    data[k * 4 + 1] = H[k] > 0 ? Math.round(G[k] * 255) : Math.floor(safeKm / reach * 255);
     data[k * 4 + 2] = Math.round(B[k] * 255);
     data[k * 4 + 3] = Math.round(H[k] * 255);
   }
@@ -346,6 +364,8 @@ float lodFor(float texelKm) { return max(log2(max(gPixKm, 1e-4) / texelKm), 0.0)
 // bank's sheet amount.
 vec4 cloudWeather(vec2 xz) {
   vec4 w = textureLod(uWeather, (xz - uCloudWind) / uCloudLayer.z, lodFor(uCloudLayer.z / 1024.0));
+  bool empty = w.a <= 0.0;
+  float safeKm = w.g * 4.0;
   float r = length(xz);
   // Keep the sky over the island clear, so it stays in sun as on the photo day.
   w.r *= smoothstep(uCloudLayer.w, uCloudLayer.w * 2.2, r);
@@ -358,6 +378,7 @@ vec4 cloudWeather(vec2 xz) {
   // The bank: sheets that fill in 25 to 60 km out, where they pile up along the horizon.
   float bank = smoothstep(25.0, 60.0, r) * uCloudBank.x;
   w.b = bank > 0.0 ? clamp((w.b - (1.0 - bank)) / max(bank, 0.05), 0.0, 1.0) : 0.0;
+  if (empty) { w.g = 0.0; w.a = -safeKm; }
   return w;
 }
 
@@ -562,7 +583,22 @@ void main() {
     vec3 p = ro + rd * t;
     float h = length(p) - uRg;
     vec4 w = cloudWeather(p.xz);
-    if (w.r < 0.02 && w.b < 0.02) { fine = 0.0; wasEnvelope = false; t += coarse * 2.5; continue; }
+    if (w.r < 0.02 && w.b < 0.02) {
+      // A backed-up sample can be outside the envelope it just found. Keep
+      // approaching it in fine steps instead of repeating the same empty leap.
+      if (fine > 0.0) {
+        t += min(ds, 0.055);
+        fine -= 1.0;
+        continue;
+      }
+      fine = 0.0;
+      wasEnvelope = false;
+      // March to the next possible cloud, then approach its footprint in short
+      // steps. The independent far sea bank still uses its previous step limit.
+      float freeStep = max(min(coarse, 0.075), -w.a);
+      t += min(freeStep, max(24.0 - length(p.xz), coarse * 2.5));
+      continue;
+    }
     // Enter fine steps at the cloud envelope, before finding an opaque sample.
     // Otherwise a coarse stride can skip a thin cumulus entirely in some rays,
     // leaving stripes and bright fragments beside rays that did hit it.
