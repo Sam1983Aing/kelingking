@@ -247,7 +247,8 @@ export function startScroll({ params }) {
   // The page sets the light itself (the morning, the day's time lapse, the evening after it)
   // unless the URL fixed it.
   const fixedLight = BARE || ['lighting', 'hour', 'sun'].some((k) => params.has(k));
-  // A light picked by hand on the beach, until the beach is left.
+  // A light picked by hand, anywhere in the scene, until the page is back on a card (Sam, 11 Dec:
+  // the light and the drag from the moment you're through the card, not only on the beach).
   let manual = null;
   let dissolve = null, dissolveAnimation = null;
   function stopDissolve() {
@@ -510,7 +511,7 @@ export function startScroll({ params }) {
       if (reduced) look.yaw = look.pitch = 0;
     }
     easeLook(dt);
-    beachLook.hidden = cam.tau < 4.02;
+    beachLook.hidden = false;
     resetButton.disabled = !look.pinned && Math.abs(look.yaw) + Math.abs(look.pitch) < 0.05;
     const pitch = Math.min(Math.max(p.pitch + look.pitch, -88), 60);
     app.setPose(p.pos, p.yaw + look.yaw, pitch, 0, fovFor(p.fov, camera.aspect));
@@ -628,7 +629,8 @@ export function startScroll({ params }) {
     // stays until the beach is left.
     tickNo++;
     if (!fixedLight) {
-      if (manual && cam.tau < 4) { manual = null; dissolved(() => setSun(hourAt(cam.y)), !reduced && !RECORD && curtain.a < 0.5 && inScene()); }
+      // (Let go at rest on a card, where the picture is still and a cross-fade is clean.)
+      if (manual && cam.up <= 0.02) { manual = null; dissolved(() => setSun(hourAt(cam.y)), !reduced && !RECORD && curtain.a < 0.5); }
       if (!manual) {
         // (The two ends of the day are always landed on exactly: the last step into evening is
         // a small one, and skipping it left the light a hair short of the Evening it shows.)
@@ -636,8 +638,9 @@ export function startScroll({ params }) {
         if (h !== sunNow && (h === DAY.from || h === DAY.to || far > 0.5 || (far > 1e-4 && tickNo % 2 === 0))) { setSun(h); syncLighting(); }
       }
     }
-    // The clock (in the frame, and on the ridge's line), to five minutes.
-    const mins = Math.round(clockAt(cam.y) * 12) * 5, clock = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    // The clock (in the frame, and on the ridge's line), to five minutes: the light's own hour
+    // while one is picked by hand.
+    const mins = Math.round((manual ? app.state.hour : clockAt(cam.y)) * 12) * 5, clock = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
     if (clock !== clockShown) { clockShown = clock; for (const e of clockEls) e.textContent = clock; }
     spreads?.update(cam.card, cam.up, !wordsOn || rewinding || traveling);
     if (curtain.a !== coverShown) {
@@ -821,7 +824,8 @@ export function startScroll({ params }) {
     // (v36: nothing round the card on the sand. The frame comes in once the picture is the screen.)
     setShown('.hud', hudOn && !quiet && cam.up >= 0.96);
     setShown('.rail', !quiet && inScene() && cam.tau > 0.93);
-    setShown('.scene-controls', !quiet && inScene() && cam.tau >= 4.02);
+    // (Sam, 11 Dec: the light and the drag from the moment you're through the card.)
+    setShown('.scene-controls', !quiet && cam.up >= 0.96);
 
     const [e, n, h] = cam.pose.pos;
     const lat = ORIGIN.lat + n / 111320, lon = ORIGIN.lon + e / (111320 * Math.cos((ORIGIN.lat * Math.PI) / 180));
