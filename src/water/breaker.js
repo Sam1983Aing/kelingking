@@ -578,6 +578,17 @@ export function createBreaker(renderer, waterUniforms) {
       renderer.readRenderTargetPixels(target, 0, 0, nCols, 1, b, undefined, 1);
       return { crest: a, stage: b };
     },
+    // (v35 stage 8, the sound) The same, without stalling the GPU: the crash you hear is each
+    // column's own impact, read back a frame or two late and scheduled ahead from its rate.
+    async readColumnsAsync() {
+      if (!target || !renderer.readRenderTargetPixelsAsync) return null;
+      const a = new Float32Array(nCols * 4), b = new Float32Array(nCols * 4);
+      await Promise.all([
+        renderer.readRenderTargetPixelsAsync(target, 0, 0, nCols, 1, a, undefined, 0),
+        renderer.readRenderTargetPixelsAsync(target, 0, 0, nCols, 1, b, undefined, 1),
+      ]);
+      return { crest: a, stage: b };
+    },
     // Order the chunks near to far from the camera.
     sortChunks(camera) {
       if (!chunks.length) return;

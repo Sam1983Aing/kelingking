@@ -23,6 +23,7 @@ import { SplitText } from 'gsap/SplitText.js';
 import Lenis from 'lenis';
 import { createApp } from '../app.js';
 import { createWalkFacing } from './walk-facing.js';
+import { createSound } from '../audio/sound.js';
 import { buildPanel } from '../debug.js';
 import { SHOTS } from '../shots.js';
 import { ORIGIN } from '../terrain/geo.js';
@@ -59,6 +60,9 @@ export function startScroll({ params }) {
     return;
   }
   window.__app = app;
+  // The sound (v35 stage 8): off until the visitor presses Sound, nothing made before that.
+  const sound = createSound({ app, params, button: $('.sound-toggle') });
+  window.__sound = sound;
   const { renderer, camera } = app;
   const stage = $('#stage');
   stage.prepend(renderer.domElement);
@@ -482,6 +486,7 @@ export function startScroll({ params }) {
     updateWords();
     updateFrame();
     app.frame(dt);
+    sound.frame(dt, cam, descent, snap);
     if (DEBUG) {
       frames++; fpsT += dt;
       if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }

@@ -53,6 +53,11 @@
         <label><input type="radio" name="lighting" value="evening"><span>Evening</span></label>
         <label><input type="radio" name="lighting" value="night"><span>Night</span></label>
       </fieldset>
+      <!-- v35 stage 8: the sound, off until pressed, remembered for the next visit. -->
+      <button type="button" class="sound-toggle" aria-pressed="false" aria-label="Sound">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="spk" d="M3 7.5h3l4-3.5v12l-4-3.5H3z"/><path class="on" d="M13 7.2a4 4 0 0 1 0 5.6M15.4 5a7.2 7.2 0 0 1 0 10"/><path class="off" d="M13.2 7.8l4 4.4M17.2 7.8l-4 4.4"/></svg>
+        <span>Sound</span>
+      </button>
       <div class="beach-look" hidden>
         <span>Drag to look around</span>
         <button type="button" class="look-reset">Reset view</button>
