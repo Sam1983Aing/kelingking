@@ -8,11 +8,11 @@
 // scan survives and the overall colour matches Kelingking.
 
 export const SURFACES = [
-  { id: 'marble_cliff_05', scan: 20, tile: 16, use: 'grey-white limestone faces',
+  { id: 'marble_cliff_05', scan: 20, tile: 20, use: 'grey-white limestone faces',
     avg: [0.578, 0.550, 0.513], target: [0.60, 0.585, 0.54] },
-  { id: 'cliff_side', scan: 1.83, tile: 5.5, use: 'bedding relief on the faces, and the ochre stain',
+  { id: 'cliff_side', scan: 1.83, tile: 1.83, use: 'bedding relief in the carbonate matrix',
     avg: [0.482, 0.322, 0.194], target: [0.60, 0.46, 0.30] },
-  { id: 'seaside_rock', scan: 2, tile: 2.5, use: 'the dark band at the waterline and in the notch',
+  { id: 'seaside_rock', scan: 2, tile: 2, use: 'pores in exposed limestone and the salt-washed notch',
     avg: [0.271, 0.251, 0.215], target: [0.30, 0.27, 0.21] },
   // v5: about 0.5 reflectance (v1's 0.72 was picked under v1's dimmer light) and pinker, as
   // coral sand with red foraminifera is: the midday photos have green/red about 0.93 and

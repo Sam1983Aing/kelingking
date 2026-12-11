@@ -232,8 +232,10 @@ struct Surf { vec3 color; vec3 dn; float rough; float ao; };
 // directions of increasing u and of the map's "up" (green).
 void sampleProj(int layer, vec2 uv, vec2 gx, vec2 gy, vec3 axisU, vec3 axisV, float w, inout Surf s) {
   vec3 c = textureGrad(uSurfColor, vec3(uv, float(layer)), gx, gy).rgb;
-  vec3 n = textureGrad(uSurfNormal, vec3(uv, float(layer)), gx, gy).xyz * 2.0 - 1.0;
-  vec2 m = textureGrad(uSurfMask, vec3(uv, float(layer)), gx, gy).rg;
+  vec4 pbr = textureGrad(uSurfNormal, vec3(uv, float(layer)), gx, gy);
+  vec2 n = pbr.xy * 2.0 - 1.0;
+  vec2 m = pbr.ba;
+  if (layer > L_WET) m = textureGrad(uSurfMask, vec3(uv, float(layer)), gx, gy).rg;
   s.color += c * w;
   s.dn += (axisU * n.x + axisV * n.y) * w;
   s.rough += m.r * w;
@@ -249,6 +251,54 @@ Surf triplanar(int layer, float tile, vec2 offset) {
   if (triW.x > 0.0) sampleProj(layer, vec2(triP.z, -triP.y) * k + offset, vec2(triDx.z, -triDx.y) * k, vec2(triDy.z, -triDy.y) * k, vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), triW.x, s);
   if (triW.y > 0.0) sampleProj(layer, triP.xz * k + offset, triDx.xz * k, triDy.xz * k, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), triW.y, s);
   if (triW.z > 0.0) sampleProj(layer, vec2(triP.x, -triP.y) * k + offset, vec2(triDx.x, -triDx.y) * k, vec2(triDy.x, -triDy.y) * k, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), triW.z, s);
+  s.color *= uGain[layer];
+  return s;
+}
+
+// On a wall the scan's horizontal axis runs along the rock; the vertical one
+// follows gravity. Four fixed compass planes put the nearest plane within
+// 22.5 degrees of any wall. The narrow overlap has no UV seam at a change of
+// plane. Each plane has a fixed metric and explicit screen gradients.
+vec2 cliffCardinal, cliffDiagonal;
+vec3 cliffW;
+void setCliffFrame(vec3 normal) {
+  vec2 horizontal = abs(normal.xz);
+  float ratio = min(horizontal.x, horizontal.y) / max(max(horizontal.x, horizontal.y), 0.0001);
+  float diagonal = smoothstep(0.28, 0.56, ratio);
+  cliffCardinal = horizontal.x > horizontal.y ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
+  cliffDiagonal = vec2(1.0, normal.x * normal.z >= 0.0 ? -1.0 : 1.0) * 0.70710678;
+  cliffW = vec3((1.0 - triW.y) * (1.0 - diagonal), triW.y, (1.0 - triW.y) * diagonal);
+}
+// Adjacent patches use rigid translations of the complete scan. The three
+// vertices of a triangular lattice share their placements across the edges.
+// Fading the smallest weights to zero keeps intact rock between transitions.
+void cliffPatch(int layer, vec2 uv, vec2 cell, vec2 dx, vec2 dy, vec3 U, float weight, inout Surf s) {
+  vec2 shift = vec2(th12(cell + 7.3), th12(cell + vec2(61.2, 12.8)));
+  sampleProj(layer, uv + shift, dx, dy, U, vec3(0.0, 1.0, 0.0), weight, s);
+}
+void cliffPlane(int layer, vec2 U, float k, vec2 offset, float weight, inout Surf s) {
+  vec2 uv = vec2(dot(triP.xz, U), -triP.y) * k + offset;
+  vec2 dx = vec2(dot(triDx.xz, U), -triDx.y) * k;
+  vec2 dy = vec2(dot(triDy.xz, U), -triDy.y) * k;
+  vec2 grid = mat2(1.0, 0.0, -0.5773503, 1.1547005) * uv;
+  vec2 cell = floor(grid), f = fract(grid);
+  float dir = 1.0;
+  if (f.x + f.y > 1.0) { cell += 1.0; f = 1.0 - f; dir = -1.0; }
+  vec3 weights = max(vec3(1.0 - f.x - f.y, f) - 0.19, 0.0);
+  weights *= weights;
+  weights *= weight / (weights.x + weights.y + weights.z);
+  vec3 axis = vec3(U.x, 0.0, U.y);
+  if (weights.x > 0.0) cliffPatch(layer, uv, cell, dx, dy, axis, weights.x, s);
+  if (weights.y > 0.0) cliffPatch(layer, uv, cell + vec2(dir, 0.0), dx, dy, axis, weights.y, s);
+  if (weights.z > 0.0) cliffPatch(layer, uv, cell + vec2(0.0, dir), dx, dy, axis, weights.z, s);
+}
+Surf cliffScan(int layer, float tile, vec2 offset) {
+  Surf s = Surf(vec3(0.0), vec3(0.0), 0.0, 0.0);
+  float k = 1.0 / tile;
+  if (cliffW.x > 0.0) cliffPlane(layer, cliffCardinal, k, offset, cliffW.x, s);
+  if (cliffW.y > 0.0) sampleProj(layer, triP.xz * k + offset, triDx.xz * k, triDy.xz * k,
+    vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), cliffW.y, s);
+  if (cliffW.z > 0.0) cliffPlane(layer, cliffDiagonal, k, offset + vec2(0.29, 0.43), cliffW.z, s);
   s.color *= uGain[layer];
   return s;
 }
@@ -485,56 +535,48 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   float wet = smoothstep(1.1, 0.35, h) * sandZone;
   float detail = smoothstep(0.6, 0.15, fp);               // close-range layers fade out by here
 
-  // The north/right beach wall: salt-weathered bedding and pits at their physical
-  // scale. Fade by world position and height, so head turns never change its material.
-  float rightFoot = sandZone * (1.0 - smoothstep(14.0, 25.0, h))
-                  * (1.0 - smoothstep(0.6, 1.05, length((g - vec2(145.0, 274.0)) / vec2(60.0, 82.0))));
-
   Surf s = Surf(vec3(0.5), vec3(0.0), 0.85, 1.0);
 
   // ---------------------------------------------------------------- limestone
   if (veg < 0.999 && sand < 0.999) {
-    // Grey-white limestone, sampled at two scales with offset tiles so the 16 m tile does
-    // not repeat visibly across a 100 m face.
-    Surf a = triplanar(L_LIMESTONE, uTile[L_LIMESTONE], vec2(0.0));
-    Surf b = triplanar(L_LIMESTONE, uTile[L_LIMESTONE] * 2.7, vec2(0.37, 0.71));
-    mixSurf(a, b, smoothstep(0.35, 0.65, n2));
-    // The scan's network of fine dark cracks reads as marble: keep its relief and shading,
-    // pull its colour halfway to its own average.
-    a.color = mix(a.color, vec3(luma(a.color)) * uGain[L_LIMESTONE] / luma(uGain[L_LIMESTONE]), 0.35);
-    // Relief from the layered scan: its shading and normals, not its colour, except for the
-    // ochre stain low on the walls over the beach where its colour is the point.
-    if (detail > 0.0) {
-      Surf beds = triplanar(L_BEDS, uTile[L_BEDS], vec2(0.0));
-      float lb = luma(beds.color) / luma(uGain[L_BEDS] * lin(vec3(0.482, 0.322, 0.194)));
-      a.color *= mix(1.0, clamp(lb, 0.55, 1.35), 0.45 * detail);
-      a.dn += beds.dn * 0.7 * detail;
-      a.ao *= mix(1.0, beds.ao, 0.6 * detail);
-      a.color *= mix(vec3(1.0), vec3(1.025, 0.985, 0.925), ochre * detail);
-    }
+    setCliffFrame(Nt);
+    // Shift the carbonate scan between neighbouring outcrops. The matrix has
+    // less colour and normal contrast than polished, deeply veined marble.
+    Surf a = cliffScan(L_LIMESTONE, uTile[L_LIMESTONE], vec2(0.0));
+    vec3 matrixColor = uGain[L_LIMESTONE] * lin(vec3(0.578, 0.550, 0.513));
+    a.color = mix(matrixColor, a.color, 0.56);
+    a.dn *= 0.58;
 
-    // (v10) At arm's length: the layered scan at its own size (1.8 m), and the pitted grain of
-    // the rough rock scan, for the relief the face's big scans are too coarse to have there.
-    // The marble scan's crack network, which reads as marble up close, pulled further to grey.
-    float closeR = max(wallF, footDust) * max(smoothstep(0.02, 0.006, fp), rightFoot * smoothstep(0.14, 0.035, fp));
+    // The two-metre pore scan remains legible until several centimetres of rock
+    // fit inside a pixel. The same footprint applies on both sides of the cove.
+    float nearRock = fallenBlock ? 1.0 : max(wallF, footDust);
+    float closeR = nearRock * (1.0 - smoothstep(0.035, 0.14, fp));
 #ifdef SKIP_CLOSER
     closeR = 0.0;
 #endif
+    // One bedding scan at its measured 1.83 m scale. The broader beds and
+    // ledges come from the authored strata and the mesh. The coarse 5.5 m
+    // version of this same scan used to cast a second set of enlarged folds.
+    float bedLight = 1.0;
+    if (detail > 0.0) {
+      Surf beds = cliffScan(L_BEDS, uTile[L_BEDS], vec2(0.23, 0.57));
+      bedLight = luma(beds.color) / luma(uGain[L_BEDS] * lin(vec3(0.482, 0.322, 0.194)));
+      a.color *= mix(1.0, clamp(bedLight, 0.65, 1.30), 0.48 * detail);
+      a.dn += beds.dn * (0.53 + 0.19 * closeR) * detail;
+      a.ao *= mix(1.0, beds.ao, 0.57 * detail);
+      a.color *= mix(vec3(1.0), vec3(1.025, 0.985, 0.925), ochre * detail);
+    }
+
     if (closeR > 0.01) {
-      Surf fine = triplanar(L_BEDS, uTile[L_BEDS] / 3.0, vec2(0.23, 0.57));
-      Surf grain = triplanar(L_WET, mix(0.8, 1.6, rightFoot), vec2(0.61, 0.19));
-      float lf = luma(fine.color) / luma(uGain[L_BEDS] * lin(vec3(0.482, 0.322, 0.194)));
-      float lg = luma(grain.color) / luma(uGain[L_WET] * lin(vec3(0.271, 0.251, 0.215)));
-      a.color = mix(a.color, vec3(luma(a.color)) * uGain[L_LIMESTONE] / luma(uGain[L_LIMESTONE]), 0.5 * closeR);
-      // The worn toe is granular limestone; pull back the large marble-like
-      // crack colour while retaining the scanned pores, seams and relief.
-      a.color = mix(a.color, uGain[L_LIMESTONE] * lin(vec3(0.578, 0.550, 0.513)), 0.42 * rightFoot * closeR);
-      a.color *= mix(1.0, clamp(lf, 0.5, 1.4) * clamp(lg, 0.7, 1.25), 0.7 * closeR);
-      a.dn = mix(a.dn, a.dn * 0.5 + fine.dn * 1.1 + grain.dn * 1.2, closeR);
-      a.ao *= mix(1.0, fine.ao * grain.ao, 0.7 * closeR);
-      a.rough = mix(a.rough, 0.95, closeR * 0.5);
-      // Sand in the hollows at the foot: where the scans are darkest (the pits and seams).
-      float hollow = 1.0 - smoothstep(0.55, 1.0, lf * lg);
+      // The pore scan spans two metres throughout the wall. Varying tile
+      // width with position used to fold its coordinates across the north toe.
+      Surf grain = cliffScan(L_WET, uTile[L_WET], vec2(0.61, 0.19));
+      float grainLight = luma(grain.color) / luma(uGain[L_WET] * lin(vec3(0.271, 0.251, 0.215)));
+      a.color *= mix(1.0, clamp(grainLight, 0.70, 1.25), 0.62 * closeR);
+      a.dn += grain.dn * (1.02 * closeR);
+      a.ao *= mix(1.0, grain.ao, 0.61 * closeR);
+      a.rough = mix(a.rough, grain.rough, 0.40 * closeR);
+      float hollow = 1.0 - smoothstep(0.55, 1.0, bedLight * grainLight);
       a.color = mix(a.color, uSandAlb * 0.9, footDust * max(hollow, 0.35) * 0.8);
     }
 
@@ -627,7 +669,7 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
       float damp = notch * (1.0 - smoothstep(washTop - 0.85, washTop + 1.2, washH));
       float algae = damp * smoothstep(0.35, 0.68, 0.62 * pockets + 0.38 * n2)
                   * (0.42 + 0.55 * (1.0 - exposure));
-      Surf wr = triplanar(L_WET, uTile[L_WET], vec2(0.0));
+      Surf wr = cliffScan(L_WET, uTile[L_WET], vec2(0.0));
       a.dn = mix(a.dn, a.dn * 0.7 + wr.dn * 0.65, damp);
       a.color *= mix(vec3(1.0), vec3(0.40, 0.49, 0.50), damp);
       a.color = mix(a.color, wr.color * vec3(0.70, 0.98, 0.73), algae);
