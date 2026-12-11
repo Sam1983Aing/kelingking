@@ -1,80 +1,93 @@
-# Kelingking, in three.js
+# Kelingking 2.0, in three.js
 
 A real place rebuilt in the browser: Kelingking Beach on Nusa Penida, Bali, the cliff everyone
-calls the T-Rex. You scroll from high above the bay, down the path on the cliff, to the water's
-edge. There is no 3D model file and no video. The cliffs, the path, the plants and the waves are
-all built by code when the page loads.
+calls the T-Rex. A postcard falls onto the sand, you scroll into it, and you walk from high
+above the bay, down the path on the cliff, to the water's edge. There is no 3D model file and
+no video. The cliffs, the path, the plants, the birds, the waves and their sound are all built
+by code when the page loads.
 
-**[Open the live page](https://sam1983aing.github.io/kelingking/)** (a laptop with Chrome or
-Safari works best, it takes about 10 seconds to load)
+This is 2.0, from my second video about it. The first video's version (V34) is still here too.
 
-![The clifftop viewpoint, final version](docs/gallery/v34/viewpoint.jpg)
+![The clifftop viewpoint in 2.0](detail-sheet/img/hero.webp)
+
+| | Live | In this repo |
+|---|---|---|
+| 2.0, the page from the video | https://sam1983aing.github.io/kelingking/ | [`index.html`](index.html), [`src/`](src/) |
+| The detail sheet: which skill went on which part of the beach, before and after | https://sam1983aing.github.io/kelingking/detail-sheet/ | [`detail-sheet/`](detail-sheet/) |
+| V34, the first video's version | https://sam1983aing.github.io/kelingking/v34/ | [`v34/`](v34/), and the git tag `v34` |
+| The starter prompt: build your own in five steps | | [`teach/03-starter-prompt.md`](teach/03-starter-prompt.md) |
+| The prompts I used for 2.0, one per part of the beach | | [`prompts/`](prompts/) |
+| The skills, part by part, with links | | [`SKILLS.md`](SKILLS.md) |
+
+(A laptop with Chrome or Safari works best. It takes about 10 seconds to load.)
+
+## The two versions
+
+**V34** is where the first video ended: 34 versions over eight days. It looked good from far
+away. Up close, a lot of it still looked like a game: water like gel, a cliff foot like
+polished wood, flat beige sand, and if you scrolled back up you walked up the hill backwards.
+
+**2.0** is V34 polished one part at a time, with one skill aimed at each part: the water, the
+cliff, the sand, the sky, the trail, birds and butterflies, the walk back up, and sound. Then
+it got the opening of my landing page for the same beach (a loader, a postcard that falls onto
+the sand, six short notes along the walk, a boat at the end) and a speed pass that took the
+textures from 24 MB to 15 MB.
 
 ## Four ways to use this
 
-1. **Just look at it.** Open the live page above and scroll. Drag the scene to look around.
-   The switch under "Kelingking" changes the time of day (Morning, Noon, Evening, Night).
-2. **Keep a copy.** Download [`kelingking.html`](kelingking.html) (the download button on that
-   page) and double-click it. It's the whole page in one file. It fetches about 35 MB of
-   textures and terrain the first time, and still runs without internet, just plainer.
-3. **Read or change the code.** Click the green **Code** button, then **Download ZIP** (or
-   `git clone` it), and run it on your own machine:
-
-   ```bash
-   python3 tools/serve.py
-   ```
-
-   Then open http://localhost:5178. Nothing to install apart from Python, which Macs have.
-   More under [Run it](#run-it).
-4. **Build your own.** Paste the [starter prompt](teach/03-starter-prompt.md) into Claude Code
+1. **Just look at it.** Open the live page and scroll. Once you're in, drag to look around.
+   The buttons at the top change the time of day, and the Sound switch turns on the page's
+   own sound (waves, wind, your steps).
+2. **Read or change the code.** Click the green **Code** button, then **Download ZIP** (or
+   `git clone` it), and run it on your own machine. See [Run it](#run-it).
+3. **Build your own.** Paste the [starter prompt](teach/03-starter-prompt.md) into Claude Code
    or Codex, in an empty folder. It builds the foundation of the island in five steps and
-   stops after each one to show you. The same page explains how to point it at another place,
-   and how to refine the result one element at a time, the way the 34 versions here were made.
+   stops after each one to show you. The same page explains how to point it at another place.
+4. **Polish it the way 2.0 was polished.** Read the [detail sheet](https://sam1983aing.github.io/kelingking/detail-sheet/),
+   then use the [prompts](prompts/) and the [skills](SKILLS.md), one part of the scene per chat.
 
 ## How it was made
 
-It took 34 versions over eight days (24 September to 1 October 2026). Versions 1 to 13 were
-built with Claude Code (Opus 5.5), one chat per version. Versions 14 to 34 were polished in
-Codex. Every version is a git tag you can check out and run (`v1` to `v34`), and every
-version rendered the same nine camera shots, so any two can be compared.
+**V1 to V34** (24 September to 1 October 2026). Versions 1 to 13 were built with Claude Code
+(Opus 5.5), one chat per version. Versions 14 to 34 were polished in Codex. Every version is a
+git tag you can check out and run (`v1` to `v34`), and every version rendered the same nine
+camera shots, so any two can be compared.
+
+**2.0** (10 and 11 December 2026). Eight stages, one part of the beach each. Codex
+(GPT-6.2 Astra) ran stages 1 to 7, Claude Code ran stage 8, the sound. Each stage followed a
+brief with a skill from [Meng To's skills repo](https://github.com/MengTo/Skills), and three
+things kept it honest:
+
+- **A blind judge.** A fresh AI saw the old and the new picture without knowing which was
+  which, and scored both out of 10 ([`prompts/JUDGE.md`](prompts/JUDGE.md)).
+- **A clock.** Each stage had a minimum time and a minimum number of rounds, and
+  `tools/v35/stage-clock.mjs` refused to close it before that. Otherwise the AI calls it done
+  after ten minutes.
+- **Me.** I watched every stage and approved it, or didn't.
+
+| Stage | Part | Rounds | Time to my yes |
+|---|---|---|---|
+| 1 | Water | 9 | about 2 h 03 min |
+| 2 | Cliff rock and cliff foot | 9 | about 1 h 47 min |
+| 3 | Sand and shoreline | 6 | about 54 min |
+| 4 | Sky, clouds and the far land | 5 | about 57 min |
+| 5 | Trail rails and bare ground | 5 | about 54 min |
+| 6 | Birds and butterflies | 5 | about 44 min |
+| 7 | The walk back up | 4 | about 23 min |
+| 8 | Sound | 6 takes | about 56 min |
+
+The stages are tagged `polish-v35-s1` to `polish-v35-s8`. Stage 9 was planned and never run:
+V36 (the landing page's opening and the speed pass) took its place. See
+[PROCESS.md](PROCESS.md) for what each stage changed, [docs/gallery/v35](docs/gallery/v35/README.md)
+for the shots, and [docs/versions/v36-landing-opening.md](docs/versions/v36-landing-opening.md)
+for the opening.
+
+For the history of V1 to V34:
 
 - [docs/versions](docs/versions/README.md): the plan, the rules every version followed, and a
   short brief per version.
-- [docs/gallery](docs/gallery/README.md): the same nine shots for every version, plus before
-  and after images and clips for the later ones.
-- [PROCESS.md](PROCESS.md): what each version changed, what went wrong and how it was fixed.
-
-![How v1 was built, stage by stage](docs/gallery/history/progression.jpg)
-
-v1 was built in three stages (shape, sea, surfaces) plus a first pass of scanned textures and
-trees. Each stage is a tagged commit: `stage-1`, `stage-2`, `stage-3`, `stage-3b`, and `v1`.
-See [how v1 was built](docs/gallery/history/README.md).
-
-| Version | Element |
-|---|---|
-| v1 | Shape, sea, surfaces, first scans and trees |
-| v2 | Light and atmosphere |
-| v3 | Rock |
-| v4 | Water |
-| v5 | Sand and the waterline |
-| v6 | Trail and stairs |
-| v7 | Plants |
-| v8 | The scroll descent: it becomes a landing page |
-| v9 | Clouds, water at the beach, the camera on the path, the green on the rock |
-| v10 | Polish pass over v1 to v9 |
-| v11 | Speed and the single-file build |
-| v12 | The breaking wave, and the clouds |
-| v13 | The dirt steps and the bamboo handrail |
-| v14 to v17 | The T-Rex head, the shore wave, the islet, the clouds |
-| v18 | The breaking wave rebuilt as a spilling wave |
-| v19 to v25 | The rope lashings, footprints, the cliff foot and where it meets the sand |
-| v26 | One continuous wave: swell, lip, foam and swash on one clock |
-| v27 to v30 | The right beach wall, natural sand, the last water pass |
-| v31 | The beach camera, and morning, noon, evening and night |
-| v32 to v34 | Plant edges and a dark line on the cliff |
-
-**Credits in short:** map data © OpenStreetMap contributors (ODbL), textures from Poly Haven
-(CC0), the code under the MIT licence. Details at the bottom.
+- [docs/gallery](docs/gallery/README.md): the same nine shots for every version.
+- [How v1 was built](docs/gallery/history/README.md), stage by stage.
 
 ## Run it
 
@@ -82,24 +95,21 @@ See [how v1 was built](docs/gallery/history/README.md).
 python3 tools/serve.py
 ```
 
-Then open http://localhost:5178: the landing page, the scroll from high over the bay down
-to the water's edge (v8). The source needs a local server (a browser will not load ES modules
-or start a module worker from `file://`). `kelingking.html` is the same page built to run
-without one. Nothing to install: the source page loads three.js, GSAP and Lenis from jsDelivr
-and the fonts from Google Fonts, and the standalone file carries its own copies (`vendor/`).
+Then open http://localhost:5178. Nothing to install apart from Python, which Macs have. The
+page needs a local server (a browser will not load ES modules or start a module worker from
+`file://`). It loads three.js, GSAP and Lenis from jsDelivr and the fonts from Google Fonts.
 
-The scene controls beneath “Kelingking” switch between Morning, Noon, Evening and Night.
-The selection is preserved in the URL (for example `?at=4.35&lighting=evening`). Daylight
-uses the photo date's sun; Night is an authored moonlit view. Once off the stairs, the
-camera opens up across the cove. Drag to choose a view; it stays while you scroll along
-the beach. “Reset view” returns to the composed camera. Left/right arrow keys work when
-the scene is focused; Escape resets. A vertical touch swipe still scrolls.
+V34 is in `v34/`, so with the same server it's at http://localhost:5178/v34/.
 
-The tools that match the scene to photos are the same page with a shot in the URL:
-http://localhost:5178/?shot=viewpoint. There, keys `1` to `9` switch shots, `O` photo overlay,
-`D` difference blend, `L` outline mode, `F` free camera, `C` contour lines, and the panel on the
-right tunes the camera and the terrain live. On the landing page the panel, a readout and keys
-`1` to `6` (the stops) only appear with `?debug`.
+**The single file.** [`kelingking.html`](kelingking.html) is still V34, built into one file you
+can double-click (see [The standalone file](#the-standalone-file)). It was not rebuilt for 2.0.
+
+The page's switches are in the URL: `at=2.5` starts at that point on the path, `lighting=evening`
+picks the light, `debug` shows the panel. The tools that match the scene to photos are the same
+page with a shot in the URL, for example http://localhost:5178/?shot=viewpoint.
+
+The rest of this file explains how the scene works. It was written for V34 and still holds for
+2.0. What each stage added is in [PROCESS.md](PROCESS.md).
 
 ## How the scroll works
 
@@ -457,12 +467,20 @@ caught.
   Wikimedia Commons), and `node references/fetch-refs.mjs --get` downloads them locally.
 - Rock, sand, ground and path textures are from Poly Haven (polyhaven.com), CC0.
   `node tools/fetch-assets.mjs` downloads the originals (about 330 MB, not committed) and
-  `node tools/prepare-assets.mjs` makes the 24 MB of textures in `assets/textures/`. See
+  `node tools/prepare-assets.mjs` makes the 24 MB of JPEG textures in `assets/textures/` (2.0 loads WebP copies of them, 15 MB). See
   `assets/textures/CREDITS.md`. The plants are not scans: they are grown in code at load
   (`src/veg/grow/`, v7). v1 to v6 used three Poly Haven tree scans.
 - three.js 0.186 (MIT), GSAP 3.15 with SplitText (GreenSock's no-charge standard licence) and
   Lenis 1.3.26 (MIT) are in `vendor/`, with the fonts Instrument Serif and Inter (SIL Open
   Font License), each next to its licence. The tools' panel (lil-gui) loads from jsDelivr.
+  2.0 also uses Jost and Vujahday Script from Google Fonts (SIL Open Font License).
+- The sand and palm leaf behind the postcard (`assets/hero/`) are pictures I generated for my
+  landing page. See `assets/hero/CREDITS.md`. The loader, the postcard, the notes and the boat
+  come from that page, [Turun](https://sam1983aing.github.io/turun/)
+  ([code](https://github.com/Sam1983Aing/turun-source)).
+- 2.0 was polished with skills from [Meng To's skills repo](https://github.com/MengTo/Skills)
+  (commit `05c9baf`) and my own [agent-skills](https://github.com/Sam1983Aing/agent-skills).
+  They are not copied into this repo. [SKILLS.md](SKILLS.md) links each one.
 
 ## Licence
 

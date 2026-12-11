@@ -1,0 +1,523 @@
+<!doctype html>
+<!--
+  Kelingking 2.0 · the detail sheet for the video. Which skill went on which part of the beach: per stage a V34
+  against 2.0 slider, what looked fake, the skills with links, what they changed, rounds and minutes, and the words
+  to ask your AI. Styled like the 2.0 page: Jost, Instrument Serif, ink, cream, sand, terracotta and the sea's teal.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kelingking 2.0 · which skill went where</title>
+<meta name="description" content="How a 3D beach made of code went from V34 to 2.0: eight parts of the beach, the skill used on each, the before and after, the time it took and the words to ask your AI.">
+<meta property="og:title" content="Kelingking 2.0 · the detail sheet">
+<meta property="og:description" content="Eight parts of a 3D beach, one skill for each. The before and after, the rounds, the minutes and the prompt.">
+<meta property="og:type" content="article">
+<meta name="theme-color" content="#12110e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Crect width=%2726%27 height=%2726%27 rx=%276%27 fill=%27%2312110e%27/%3E%3Cpath d=%27M4 17c3-3 5-3 9 0s6 3 9 0%27 fill=%27none%27 stroke=%27%231c95ad%27 stroke-width=%272%27/%3E%3Ccircle cx=%2718%27 cy=%279%27 r=%273%27 fill=%27%23d9774f%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink: #12110e; --ink-2: #1d1b17; --cream: #f3efe6; --paper: #f8f3e8; --sand: #ecdcc2;
+  --accent: #d9774f; --accent-deep: #b4532d; --sea: #1c95ad; --sea-deep: #12809b; --pen: #17253d;
+  --muted: #6d6252; --line: rgba(23, 37, 61, 0.14);
+  --serif: "Instrument Serif", Georgia, serif; --type: "Jost", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--pen); font: 300 17px/1.6 var(--type); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent-deep); text-underline-offset: 3px; }
+img, video { display: block; max-width: 100%; height: auto; }
+.label { font: 500 11.5px/1 var(--type); letter-spacing: 0.22em; text-transform: uppercase; color: var(--accent-deep); margin: 0 0 18px; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 400; line-height: 1.05; margin: 0; }
+h1 em, h2 em, h3 em { color: var(--accent); }
+
+/* top, dark like the page's loader */
+.top { background: var(--ink); color: var(--cream); padding: 28px 0 0; }
+.top a { color: inherit; }
+.in { width: min(1120px, 100% - 40px); margin: 0 auto; }
+.bar { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.mark { font-family: var(--serif); font-size: 28px; text-decoration: none; }
+.sheetno { font: 500 11px/1 var(--type); letter-spacing: 0.2em; text-transform: uppercase; color: rgba(243, 239, 230, 0.6); margin: 0; }
+.toplinks { list-style: none; padding: 0; margin: 26px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.toplinks a { display: block; text-decoration: none; padding: 12px 14px; border: 1px solid rgba(243, 239, 230, 0.18); border-radius: 12px; transition: border-color .2s, background .2s; }
+.toplinks a:hover { border-color: var(--accent); background: rgba(217, 119, 79, 0.08); }
+.toplinks span { display: block; font-weight: 500; font-size: 15px; }
+.toplinks small { display: block; font-size: 13px; color: rgba(243, 239, 230, 0.6); }
+.top .label { color: var(--accent); margin-top: 52px; }
+h1 { font-size: clamp(3rem, 1rem + 7vw, 6.6rem); }
+.lead { font-size: clamp(1.05rem, 0.9rem + 0.5vw, 1.3rem); max-width: 720px; color: rgba(243, 239, 230, 0.86); margin: 22px 0 0; }
+.meta { list-style: none; padding: 0; margin: 30px 0 0; display: flex; flex-wrap: wrap; gap: 14px 40px; font-size: 14px; color: rgba(243, 239, 230, 0.7); }
+.meta b { display: block; font: 400 2.4rem/1 var(--serif); color: var(--cream); }
+.hero { margin: 40px 0 0; padding-bottom: 40px; }
+.hero img { border-radius: 14px; width: 100%; }
+.hero figcaption { font-size: 14px; color: rgba(243, 239, 230, 0.6); margin-top: 10px; }
+
+/* body */
+.wrap { width: min(1120px, 100% - 40px); margin: 0 auto; display: grid; grid-template-columns: 210px 1fr; gap: 56px; padding: 64px 0 40px; }
+.toc { position: sticky; top: 24px; align-self: start; font-size: 14px; }
+.toc ol { list-style: none; padding: 0; margin: 0; }
+.toc li { border-top: 1px solid var(--line); }
+.toc a { display: flex; gap: 10px; padding: 8px 0; text-decoration: none; color: var(--pen); }
+.toc a:hover { color: var(--accent-deep); }
+.toc a span { width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+main { min-width: 0; }
+.sec { padding: 0 0 72px; margin-bottom: 72px; border-bottom: 1px solid var(--line); }
+.sec:last-child { border-bottom: 0; }
+h2 { font-size: clamp(2.2rem, 1.2rem + 3vw, 3.6rem); margin-bottom: 22px; }
+.prose p { margin: 0 0 14px; max-width: 680px; }
+.ticks { padding-left: 20px; max-width: 680px; }
+.ticks li { margin-bottom: 8px; }
+.ticks li::marker { color: var(--accent); }
+
+/* how it works, four steps */
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 28px 0 0; padding: 0; list-style: none; }
+.steps li { background: var(--cream); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+.steps b { display: block; font: 400 1.6rem/1.1 var(--serif); margin-bottom: 6px; color: var(--pen); }
+.steps p { margin: 0; font-size: 15px; }
+
+/* weight */
+.weight { width: 100%; border-collapse: collapse; margin: 24px 0 8px; font-size: 15px; max-width: 680px; }
+.weight th, .weight td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); }
+.weight th { font-weight: 500; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.weight td:nth-child(n+2) { font-variant-numeric: tabular-nums; }
+.weight .now { color: var(--sea-deep); font-weight: 500; }
+
+/* a stage */
+.stage-head { display: flex; align-items: baseline; gap: 18px; margin-bottom: 18px; }
+.stage-no { font: 400 clamp(3rem, 2rem + 3vw, 4.6rem)/0.9 var(--serif); color: var(--accent); }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; padding: 0; list-style: none; }
+.facts li { font-size: 13.5px; padding: 6px 12px; border-radius: 99px; background: var(--cream); border: 1px solid var(--line); }
+.facts b { font-weight: 500; }
+
+.cmp { position: relative; border-radius: 14px; overflow: hidden; background: var(--ink); aspect-ratio: 1400 / 788; user-select: none; touch-action: pan-y; --pos: 50%; }
+.cmp img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cmp .after { clip-path: inset(0 0 0 var(--pos)); }
+.cmp .rule { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: var(--cream); box-shadow: 0 0 8px rgba(0,0,0,.4); pointer-events: none; }
+.cmp .knob { position: absolute; top: 50%; left: var(--pos); width: 42px; height: 42px; margin: -21px 0 0 -21px; border-radius: 50%; background: var(--cream); color: var(--ink); display: grid; place-items: center; font-size: 15px; box-shadow: 0 2px 10px rgba(0,0,0,.35); pointer-events: none; }
+.cmp input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; margin: 0; }
+.cmp .tag { position: absolute; top: 12px; font: 500 11px/1 var(--type); letter-spacing: 0.18em; text-transform: uppercase; padding: 7px 10px; border-radius: 99px; background: rgba(18, 17, 14, 0.72); color: var(--cream); pointer-events: none; }
+.cmp .tag.l { left: 12px; }
+.cmp .tag.r { right: 12px; background: var(--accent-deep); }
+.cap { font-size: 14px; color: var(--muted); margin: 10px 0 26px; }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.cols h3 { font: 500 12px/1 var(--type); letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.cols p, .cols ul { margin: 0 0 12px; font-size: 16px; }
+.cols ul { padding-left: 18px; }
+.skills { list-style: none; padding: 0 !important; }
+.skills li { margin-bottom: 6px; }
+.skills a { font-weight: 500; }
+.skills small { color: var(--muted); }
+
+.prompt { margin-top: 22px; background: var(--ink); color: var(--cream); border-radius: 14px; padding: 16px 18px 18px; }
+.prompt__bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.prompt__bar span { font: 500 11px/1 var(--type); letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
+.copy { font: 500 12px/1 var(--type); letter-spacing: 0.12em; text-transform: uppercase; background: transparent; color: var(--cream); border: 1px solid rgba(243, 239, 230, 0.3); border-radius: 99px; padding: 8px 14px; cursor: pointer; }
+.copy:hover { border-color: var(--accent); }
+.prompt p { margin: 0; font: 400 1.35rem/1.35 var(--serif); }
+
+.strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
+.strip img { border-radius: 10px; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.film { border-radius: 14px; width: 100%; background: var(--ink); }
+
+.skilltable { width: 100%; border-collapse: collapse; font-size: 15px; }
+.skilltable th, .skilltable td { text-align: left; vertical-align: top; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); }
+.skilltable th { font-weight: 500; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.skilltable td:first-child { white-space: nowrap; font-weight: 500; }
+
+footer { background: var(--ink); color: rgba(243, 239, 230, 0.7); font-size: 14px; padding: 40px 0 56px; }
+footer a { color: var(--cream); }
+footer p { margin: 0 0 8px; max-width: 760px; }
+
+@media (max-width: 860px) {
+  .wrap { grid-template-columns: 1fr; gap: 24px; padding-top: 40px; }
+  .toc { position: static; }
+  .toc ol { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+  .cols { grid-template-columns: 1fr; gap: 6px; }
+  .strip { grid-template-columns: 1fr; }
+  .skilltable td:first-child { white-space: normal; }
+  body { font-size: 16px; }
+}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="in">
+  <div class="bar">
+    <a class="mark" href="../">Kelingking</a>
+    <p class="sheetno">Detail sheet · 2.0</p>
+  </div>
+  <ul class="toplinks" aria-label="Everything that comes with the video">
+    <li><a href="../"><span>Live 2.0</span><small>Scroll down the cliff</small></a></li>
+    <li><a href="../v34/"><span>V34</span><small>The first video's version</small></a></li>
+    <li><a href="https://github.com/Sam1983Aing/kelingking"><span>Full code ↗</span><small>On GitHub, free</small></a></li>
+    <li><a href="https://github.com/Sam1983Aing/kelingking/blob/main/teach/03-starter-prompt.md"><span>Starter prompt ↗</span><small>Build your own in five steps</small></a></li>
+    <li><a href="https://github.com/Sam1983Aing/kelingking/tree/main/prompts"><span>The prompts ↗</span><small>One brief per stage</small></a></li>
+  </ul>
+  <p class="label">Free detail sheet · from my video Kelingking 2.0 · Dec 2026</p>
+  <h1>Which skill went <em>where</em></h1>
+  <p class="lead">I took my 3D beach from the first video (V34) and polished it one part at a time, with one skill aimed at each part. This sheet shows every part: what looked fake, the skill I used, what it changed, how long it took, and the words to ask your AI for it.</p>
+  <ul class="meta">
+    <li><b>8</b>parts of the beach</li>
+    <li><b>17</b>skills, all free</li>
+    <li><b>49</b>rounds before I said yes</li>
+    <li><b>8 h 40</b>of AI work before my eight yeses</li>
+  </ul>
+  <figure class="hero">
+    <img src="img/hero.webp" width="1400" height="788" alt="Kelingking Beach in 2.0, seen from the clifftop viewpoint: the T-Rex headland, the islet, the white sand and the turquoise water, with surf breaking around the rocks.">
+    <figcaption>The clifftop view in 2.0. No 3D model, no video. The cliff, the water, the plants and the birds are all code running in your browser.</figcaption>
+  </figure>
+</div></header>
+
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <p class="label">Contents</p>
+  <ol>
+    <li><a href="#start"><span>·</span>Start here</a></li>
+    <li><a href="#how"><span>·</span>How 2.0 works</a></li>
+    <li><a href="#water"><span>01</span>Water</a></li>
+    <li><a href="#cliff"><span>02</span>Cliff</a></li>
+    <li><a href="#sand"><span>03</span>Sand</a></li>
+    <li><a href="#sky"><span>04</span>Sky</a></li>
+    <li><a href="#trail"><span>05</span>Trail</a></li>
+    <li><a href="#life"><span>06</span>Birds</a></li>
+    <li><a href="#walk"><span>07</span>Walk back up</a></li>
+    <li><a href="#sound"><span>08</span>Sound</a></li>
+    <li><a href="#weight"><span>·</span>Weight</a></li>
+    <li><a href="#all-skills"><span>·</span>All the skills</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section class="sec" id="start">
+  <p class="label">Start here</p>
+  <h2>Build yours first, <em>then</em> polish it</h2>
+  <div class="prose">
+    <p>Hey, I'm Sam. In my first video I rebuilt Kelingking Beach, the T-Rex cliff on Nusa Penida, in code. It took 34 versions. The last one, V34, looked good from far away. Up close, a lot of it still looked like a video game.</p>
+    <p>For 2.0 I didn't ask the AI to make it better in general. I split the beach into eight parts and gave each part its own skill, a small file that tells the AI how to do one thing well. Then I let it work on one part at a time, for as long as it took.</p>
+    <p>If you want to make your own, start with the <a href="https://github.com/Sam1983Aing/kelingking/blob/main/teach/03-starter-prompt.md">starter prompt</a>. Paste it into Claude Code or Codex in an empty folder. It builds the foundation of the island in five steps and stops after each one to show you. Then come back here and polish it part by part.</p>
+  </div>
+  <h3 class="label" style="margin-top:28px">How to use this sheet</h3>
+  <ol class="ticks">
+    <li>Find the part of your scene that looks the most fake. Read what looked fake in mine. If it sounds like yours, keep going.</li>
+    <li>Drag the slider to see V34 against 2.0, same camera, same light.</li>
+    <li>Copy the words to ask your AI, and give it the skill link. The skill carries the real method.</li>
+    <li>One part per chat. Don't let it touch the rest.</li>
+  </ol>
+</section>
+
+<section class="sec" id="how">
+  <p class="label">How 2.0 works</p>
+  <h2>One part at a time, and a clock that <em>won't</em> let it stop</h2>
+  <div class="prose">
+    <p>Most of the difference came from the method, not from a long prompt. Every stage ran the same loop.</p>
+  </div>
+  <ol class="steps">
+    <li><b>One part per stage</b><p>The water, then the cliff, then the sand, and so on. Each brief says what looks fake, which skill to follow, and what must not break.</p></li>
+    <li><b>A blind judge</b><p>A fresh AI sees the old and new picture without knowing which is which, and scores both out of 10. No grading its own homework.</p></li>
+    <li><b>A clock</b><p>Each stage had a minimum time and a minimum number of rounds. A small script refuses to close the stage before that. Otherwise the AI calls it done after ten minutes.</p></li>
+    <li><b>I approve</b><p>The judge and the clock keep it honest, but the last word is mine. I watched every stage and said yes or not yet.</p></li>
+  </ol>
+  <div class="prose" style="margin-top:22px">
+    <p>Codex (GPT-6.2 Astra) ran stages 1 to 7. Claude Code ran the sound. After that, V36 brought in the opening from my landing page (the loader, the postcard that falls onto the sand, six notes along the walk and a boat at the end) and made the page lighter. That's what you see live.</p>
+  </div>
+</section>
+
+<!-- 01 -->
+<section class="sec" id="water">
+  <div class="stage-head"><span class="stage-no">01</span><h2>The <em>water</em></h2></div>
+  <ul class="facts"><li><b>9</b> rounds</li><li>About <b>2 h 03 min</b> to my yes</li><li>Won <b>9 of 9</b> blind comparisons</li></ul>
+  <div class="cmp"><img src="img/water-v34.webp" alt="V34: the breaking wave is smooth and glassy, with painted streaks of foam." width="1400" height="788"><img class="after" src="img/water-20.webp" alt="2.0: the same wave tears into foam with holes in it, and light shows through the crest." width="1400" height="788" loading="lazy"><span class="rule"></span><span class="knob">↔</span><span class="tag l">V34</span><span class="tag r">2.0</span><input type="range" min="0" max="100" value="50" aria-label="Drag to compare V34 and 2.0"></div>
+  <p class="cap">The breaking wave at the south rock. Same wave, same moment.</p>
+  <div class="cols">
+    <div>
+      <h3>What looked fake</h3>
+      <p>The wave was smooth gel, like moulded plastic. The foam was painted on. From the cliff, the open sea was one flat blue with no sun on it.</p>
+      <h3>The skill</h3>
+      <ul class="skills"><li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-ultra-realistic-water">3d-ultra-realistic-water</a> <small>Meng To</small></li></ul>
+    </div>
+    <div>
+      <h3>What it changed</h3>
+      <ul>
+        <li>The sunset on the sea breaks into thousands of small glints instead of one white sheet.</li>
+        <li>Light shines through the thin top of the wave, and the lip tears into spray.</li>
+        <li>Foam has holes in it, drifts with the water and fades instead of switching off.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prompt"><div class="prompt__bar"><span>The words to ask your AI</span><button class="copy" type="button">Copy</button></div><p>Follow the ultra-realistic-water skill on my sea only: break the sun's path into glints, let light through the thin crest, and give the foam holes that drift with the water.</p></div>
+</section>
+
+<!-- 02 -->
+<section class="sec" id="cliff">
+  <div class="stage-head"><span class="stage-no">02</span><h2>The <em>cliff</em></h2></div>
+  <ul class="facts"><li><b>9</b> rounds</li><li>About <b>1 h 47 min</b> to my yes</li><li>Won <b>8 of 8</b> blind comparisons</li></ul>
+  <div class="cmp"><img src="img/cliff-v34.webp" alt="V34: the foot of the cliff is a brown striped band with a dark blue strip where it meets the sand." width="1400" height="788"><img class="after" src="img/cliff-20.webp" alt="2.0: grey limestone with broken faces, fallen slabs and small stones lying on the sand, casting shadows." width="1400" height="788" loading="lazy"><span class="rule"></span><span class="knob">↔</span><span class="tag l">V34</span><span class="tag r">2.0</span><input type="range" min="0" max="100" value="50" aria-label="Drag to compare V34 and 2.0"></div>
+  <p class="cap">Where the cliff meets the sand, at the north end of the beach.</p>
+  <div class="cols">
+    <div>
+      <h3>What looked fake</h3>
+      <p>The foot of the cliff was a brown band with swirls. It looked like polished wood. A dark blue strip ran between rock and sand, like a moat, and the rock had squiggles like pen lines.</p>
+      <h3>The skills</h3>
+      <ul class="skills">
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-high-resolution-textures">3d-high-resolution-textures</a> <small>Meng To</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/procedural-film/light-photorealistic-threejs-sets">light-photorealistic-threejs-sets</a> <small>Meng To</small></li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it changed</h3>
+      <ul>
+        <li>The limestone layers are at their real size, so a close wall and the far islet match.</li>
+        <li>Broken slabs and small stones fell onto the sand, and each one casts a real shadow.</li>
+        <li>Wet stone, algae and salt sit where the waves actually reach.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prompt"><div class="prompt__bar"><span>The words to ask your AI</span><button class="copy" type="button">Copy</button></div><p>Using the high-resolution-textures skill, give my cliff rock its real-world scale, then break off a few slabs onto the ground and make sure each one casts a shadow.</p></div>
+</section>
+
+<!-- 03 -->
+<section class="sec" id="sand">
+  <div class="stage-head"><span class="stage-no">03</span><h2>The <em>sand</em></h2></div>
+  <ul class="facts"><li><b>6</b> rounds</li><li>About <b>54 min</b> to my yes</li><li>Won <b>7 of 7</b> blind comparisons</li></ul>
+  <div class="cmp"><img src="img/sand-v34.webp" alt="V34: the beach at foot level, one flat beige, with a grey ribbon where the water was." width="1400" height="788"><img class="after" src="img/sand-20.webp" alt="2.0: the same view with a darker wet edge left by the last wave, footprints and grain in the sand." width="1400" height="788" loading="lazy"><span class="rule"></span><span class="knob">↔</span><span class="tag l">V34</span><span class="tag r">2.0</span><input type="range" min="0" max="100" value="50" aria-label="Drag to compare V34 and 2.0"></div>
+  <p class="cap">On the sand, looking low across the beach to the water.</p>
+  <div class="cols">
+    <div>
+      <h3>What looked fake</h3>
+      <p>One flat beige, like a painted floor. No grain. Nothing told you where the water was a minute ago, and the wet edge was a flat grey ribbon.</p>
+      <h3>The skills</h3>
+      <ul class="skills">
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/game-development/texture-3d-game-landscapes">texture-3d-game-landscapes</a> <small>Meng To</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-high-resolution-textures">3d-high-resolution-textures</a> <small>Meng To</small></li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it changed</h3>
+      <ul>
+        <li>The wet sand follows the last waves, and dries over time.</li>
+        <li>Footprints lead down from the stairs, and shells and pebbles settle on the high-water line.</li>
+        <li>Real grain, from fine to coarse, sorted along the shore.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prompt"><div class="prompt__bar"><span>The words to ask your AI</span><button class="copy" type="button">Copy</button></div><p>Following the texture-3d-game-landscapes skill, make my sand show where the last wave reached, where people walked and where the heavier grains settled.</p></div>
+</section>
+
+<!-- 04 -->
+<section class="sec" id="sky">
+  <div class="stage-head"><span class="stage-no">04</span><h2>The <em>sky</em> and the far land</h2></div>
+  <ul class="facts"><li><b>5</b> rounds</li><li>About <b>57 min</b> to my yes</li><li>Won <b>7 of 7</b> blind comparisons</li></ul>
+  <div class="cmp"><img src="img/sky-v34.webp" alt="V34: from above, the island ends in a straight cut line on the right." width="1400" height="788"><img class="after" src="img/sky-20.webp" alt="2.0: the island carries on along its real coast, with forest on it." width="1400" height="788" loading="lazy"><span class="rule"></span><span class="knob">↔</span><span class="tag l">V34</span><span class="tag r">2.0</span><input type="range" min="0" max="100" value="50" aria-label="Drag to compare V34 and 2.0"></div>
+  <p class="cap">The overview from high above. Look at the right edge.</p>
+  <div class="cols">
+    <div>
+      <h3>What looked fake</h3>
+      <p>From the air the island ended in a straight cut line. The clouds were small white popcorn in one thin row, with stair steps on their edges. The low sun did nothing in the air.</p>
+      <h3>The skills</h3>
+      <ul class="skills">
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-sky-background">3d-sky-background</a> <small>Meng To</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-sky-rays">3d-sky-rays</a> <small>Meng To</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/ride-particles-and-clouds">ride-particles-and-clouds</a> <small>Meng To, step 4 only. There's no skill just for clouds</small></li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it changed</h3>
+      <ul>
+        <li>The island carries on along its mapped coast, with 18,544 trees and shrubs on the new land.</li>
+        <li>Low clouds got a flat base and several uneven tops, with clean edges.</li>
+        <li>In the evening, sun rays come through the trees and stop at the cliff.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prompt"><div class="prompt__bar"><span>The words to ask your AI</span><button class="copy" type="button">Copy</button></div><p>Use the sky-background and sky-rays skills to give my clouds flat bases and uneven tops, let evening light shine through the trees, and carry the land past its edge.</p></div>
+</section>
+
+<!-- 05 -->
+<section class="sec" id="trail">
+  <div class="stage-head"><span class="stage-no">05</span><h2>The <em>trail</em></h2></div>
+  <ul class="facts"><li><b>5</b> rounds</li><li>About <b>54 min</b> to my yes</li><li>Won <b>4 of 5</b> blind comparisons</li></ul>
+  <div class="cmp"><img src="img/trail-v34.webp" alt="V34: the path's rails are flat dark boards." width="1400" height="788"><img class="after" src="img/trail-20.webp" alt="2.0: round bamboo rails tied to bamboo posts with blue cord." width="1400" height="788" loading="lazy"><span class="rule"></span><span class="knob">↔</span><span class="tag l">V34</span><span class="tag r">2.0</span><input type="range" min="0" max="100" value="50" aria-label="Drag to compare V34 and 2.0"></div>
+  <p class="cap">The rails at the top of the path.</p>
+  <div class="cols">
+    <div>
+      <h3>What looked fake</h3>
+      <p>The rails were flat dark boards, with no grain and no shine where hands go. Every step looked the same. The low slope was a big blank olive-brown patch.</p>
+      <h3>The skills</h3>
+      <ul class="skills">
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-wood-material">3d-wood-material</a> <small>Meng To</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/game-development/texture-3d-game-landscapes">texture-3d-game-landscapes</a> <small>Meng To</small></li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it changed</h3>
+      <ul>
+        <li>The boards became round bamboo, like the real path, with fibres running along the pole and polish where hands grip.</li>
+        <li>The cut ends show a hollow centre and a tough outer wall.</li>
+        <li>Limestone chips sit in the step corners, and the bank got weathered layers and plants.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prompt"><div class="prompt__bar"><span>The words to ask your AI</span><button class="copy" type="button">Copy</button></div><p>Following the wood-material skill, turn my flat rail boards into round bamboo, with the grain along the pole, worn where hands grip and hollow at the cut ends.</p></div>
+</section>
+
+<!-- 06 -->
+<section class="sec" id="life">
+  <div class="stage-head"><span class="stage-no">06</span><h2>Birds and <em>butterflies</em></h2></div>
+  <ul class="facts"><li><b>5</b> rounds</li><li>About <b>44 min</b> to my yes</li><li>Judge: bird motion <b>9/10</b>, butterflies <b>8.8/10</b></li></ul>
+  <div class="strip">
+    <img src="img/life-swallow.webp" width="900" height="507" loading="lazy" alt="A Pacific swallow perched on the cut end of a bamboo rail.">
+    <img src="img/life-butterfly.webp" width="900" height="507" loading="lazy" alt="A yellow grass butterfly resting on a green leaf, its feet on the leaf.">
+    <img src="img/life-eagle.webp" width="900" height="507" loading="lazy" alt="A white-bellied sea eagle gliding along the cliff above the sea.">
+  </div>
+  <p class="cap">There's no slider here because V34 had nothing to compare. No birds at all. These are close-ups from 2.0: a swallow on the rail, a grass yellow on a leaf, a sea eagle along the cliff.</p>
+  <div class="cols">
+    <div>
+      <h3>What looked fake</h3>
+      <p>The water and the leaves moved. Nothing else did. Not one bird, from the air down to the sand.</p>
+      <h3>The skills</h3>
+      <ul class="skills">
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/animate-procedural-birds">animate-procedural-birds</a> <small>Meng To</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/perching-butterfly">perching-butterfly</a> <small>Meng To</small></li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it changed</h3>
+      <ul>
+        <li>Three sea eagles bank over the cliff, tilting more in tighter turns.</li>
+        <li>A 13 cm swallow sits on a bamboo rail and takes off as you pass.</li>
+        <li>Two butterflies land on leaves that move in the wind, with six feet on the leaf.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prompt"><div class="prompt__bar"><span>The words to ask your AI</span><button class="copy" type="button">Copy</button></div><p>Use the procedural-birds and perching-butterfly skills to add a few local birds that bank with the wind and a butterfly that lands on a moving leaf.</p></div>
+</section>
+
+<!-- 07 -->
+<section class="sec" id="walk">
+  <div class="stage-head"><span class="stage-no">07</span><h2>The walk <em>back up</em></h2></div>
+  <ul class="facts"><li><b>4</b> rounds</li><li>About <b>23 min</b> to my yes</li></ul>
+  <div class="cmp"><img src="img/walk-v34.webp" alt="V34: scrolling back up, the camera still looks down the hill, walking backwards." width="1400" height="788"><img class="after" src="img/walk-20.webp" alt="2.0: scrolling back up, the camera has turned round and looks up the stairs." width="1400" height="788" loading="lazy"><span class="rule"></span><span class="knob">↔</span><span class="tag l">V34</span><span class="tag r">2.0</span><input type="range" min="0" max="100" value="50" aria-label="Drag to compare V34 and 2.0"></div>
+  <p class="cap">Same spot on the stairs, while you scroll back up.</p>
+  <div class="cols">
+    <div>
+      <h3>What looked fake</h3>
+      <p>A viewer of the first video spotted it. Scroll back up and you climb the whole hill walking backwards, still looking down.</p>
+      <h3>The skills</h3>
+      <ul class="skills">
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-virtual-tour">3d-virtual-tour</a> <small>Meng To</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/procedural-film/block-first-person-camera-motion">block-first-person-camera-motion</a> <small>Meng To</small></li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it changed</h3>
+      <ul>
+        <li>Scroll up and the camera turns round, head first, then lifts its eyes.</li>
+        <li>On the way up it follows the middle of the stairs and keeps the next steps in view.</li>
+        <li>The way down didn't change at all.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prompt"><div class="prompt__bar"><span>The words to ask your AI</span><button class="copy" type="button">Copy</button></div><p>Using the virtual-tour skill, make my scroll camera turn round when I scroll back up, head first, then follow the path uphill instead of walking backwards.</p></div>
+</section>
+
+<!-- 08 -->
+<section class="sec" id="sound">
+  <div class="stage-head"><span class="stage-no">08</span><h2>The <em>sound</em></h2></div>
+  <ul class="facts"><li><b>6</b> takes</li><li>About <b>56 min</b> to my yes</li><li>No judge, I listened</li></ul>
+  <video class="film" src="img/sound-20.mp4" poster="img/sound-poster.webp" controls preload="none" playsinline width="854" height="480"></video>
+  <p class="cap">16 seconds of the walk with its own sound, made by the page. Turn your sound on. V34 was silent from start to end.</p>
+  <div class="cols">
+    <div>
+      <h3>What was missing</h3>
+      <p>Everything. It was silent, from the first screen to the last.</p>
+      <h3>The skills</h3>
+      <ul class="skills">
+        <li><a href="https://github.com/Sam1983Aing/agent-skills/tree/main/agent-skills/sound/scroll-soundtrack">scroll-soundtrack</a> <small>my own, the engine</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/game-development/author-game-foley">author-game-foley</a> <small>Meng To</small></li>
+        <li><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/game-development/build-game-audio-feedback">build-game-audio-feedback</a> <small>Meng To</small></li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it changed</h3>
+      <ul>
+        <li>Each wave crashes on the frame you see it land, and gets louder as you come down to the sand.</li>
+        <li>The wind is the same wind that bends the bushes, and your steps follow the metres you walk.</li>
+        <li>No sound files. It's all made by the page, and only starts when you switch it on.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prompt"><div class="prompt__bar"><span>The words to ask your AI</span><button class="copy" type="button">Copy</button></div><p>Using the scroll-soundtrack and game-foley skills, give my scene its own sound in Web Audio, with each wave crashing on the frame it lands and a switch to turn it on.</p></div>
+</section>
+
+<section class="sec" id="weight">
+  <p class="label">Weight</p>
+  <h2>A lighter page, <em>same</em> picture</h2>
+  <div class="prose">
+    <p>After the eight stages, I asked for a speed pass. The biggest win was the textures, the photos of rock, sand and bark that the page wraps around the island. Turning them from JPEG into WebP cut them from 24 MB to 15 MB. Close-ups rendered with both look the same: same sand grains, same stones.</p>
+  </div>
+  <table class="weight">
+    <thead><tr><th></th><th>Before</th><th>After</th></tr></thead>
+    <tbody>
+      <tr><td>Textures</td><td>24.2 MB</td><td class="now">15.3 MB</td></tr>
+      <tr><td>The whole page</td><td>41.3 MB</td><td class="now">32.3 MB</td></tr>
+      <tr><td>Ready on 50 Mbit/s</td><td>12.1 s</td><td class="now">10.5 s</td></tr>
+      <tr><td>Ready on 10 Mbit/s mobile</td><td>39 s</td><td class="now">31 s</td></tr>
+      <tr><td>Frames a second, desktop</td><td>60</td><td class="now">60</td></tr>
+    </tbody>
+  </table>
+  <div class="prose">
+    <p>Most of what's left is the baked island (14 MB of heights, path and plant positions). All the code for the beach, three.js included, is under 2 MB. One thing I tried made it slower: loading the island first and the textures after. It was measured, then undone.</p>
+  </div>
+</section>
+
+<section class="sec" id="all-skills">
+  <p class="label">All the skills</p>
+  <h2>Every skill, <em>in one list</em></h2>
+  <div class="prose">
+    <p>All free. Meng To's are from his repo at the version I used (commit 05c9baf). The full table is also in <a href="https://github.com/Sam1983Aing/kelingking/blob/main/SKILLS.md">SKILLS.md</a>.</p>
+  </div>
+  <table class="skilltable">
+    <thead><tr><th>Part</th><th>Skill</th></tr></thead>
+    <tbody>
+      <tr><td>01 Water</td><td><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-ultra-realistic-water">3d-ultra-realistic-water</a></td></tr>
+      <tr><td>02 Cliff</td><td><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-high-resolution-textures">3d-high-resolution-textures</a>, <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/procedural-film/light-photorealistic-threejs-sets">light-photorealistic-threejs-sets</a></td></tr>
+      <tr><td>03 Sand</td><td><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/game-development/texture-3d-game-landscapes">texture-3d-game-landscapes</a>, <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-high-resolution-textures">3d-high-resolution-textures</a></td></tr>
+      <tr><td>04 Sky</td><td><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-sky-background">3d-sky-background</a>, <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-sky-rays">3d-sky-rays</a>, <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/ride-particles-and-clouds">ride-particles-and-clouds</a> (step 4)</td></tr>
+      <tr><td>05 Trail</td><td><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-wood-material">3d-wood-material</a>, <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/game-development/texture-3d-game-landscapes">texture-3d-game-landscapes</a></td></tr>
+      <tr><td>06 Birds</td><td><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/animate-procedural-birds">animate-procedural-birds</a>, <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/perching-butterfly">perching-butterfly</a></td></tr>
+      <tr><td>07 Walk back</td><td><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/3d/3d-virtual-tour">3d-virtual-tour</a>, <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/procedural-film/block-first-person-camera-motion">block-first-person-camera-motion</a></td></tr>
+      <tr><td>08 Sound</td><td><a href="https://github.com/Sam1983Aing/agent-skills/tree/main/agent-skills/sound/scroll-soundtrack">scroll-soundtrack</a> (mine), <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/game-development/author-game-foley">author-game-foley</a>, <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/game-development/build-game-audio-feedback">build-game-audio-feedback</a></td></tr>
+      <tr><td>Every stage</td><td><a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/workflow/workflow-score-to-target">workflow-score-to-target</a> (mine, the blind judge and the scores), <a href="https://github.com/MengTo/Skills/tree/05c9baf/agent-skills/codex/iterate-until-verified">iterate-until-verified</a> (the loop behind the stage clock)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+</main>
+</div>
+
+<footer><div class="in">
+  <p>Kelingking 2.0 by Sam Aing. A real place, rebuilt in three.js. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Rock, sand and bark textures from <a href="https://polyhaven.com">Poly Haven</a> (CC0). Skills from <a href="https://github.com/MengTo/Skills">Meng To's skills repo</a> and <a href="https://github.com/Sam1983Aing/agent-skills">my own</a>.</p>
+  <p><a href="../">Live 2.0</a> · <a href="../v34/">V34</a> · <a href="https://github.com/Sam1983Aing/kelingking">Code on GitHub</a></p>
+</div></footer>
+
+<script>
+document.querySelectorAll('.cmp').forEach(function (c) {
+  var r = c.querySelector('input');
+  var set = function () { c.style.setProperty('--pos', r.value + '%'); };
+  r.addEventListener('input', set); set();
+});
+document.querySelectorAll('.copy').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var t = b.closest('.prompt').querySelector('p').textContent;
+    var done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1600); };
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, done); else done();
+  });
+});
+</script>
+</body>
+</html>
