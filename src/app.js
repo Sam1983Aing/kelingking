@@ -54,6 +54,8 @@ import { createVegetation } from './veg/plants.js';
 import { SPECIES } from './veg/scatter.js';
 import { createTrail } from './trail/trail.js';
 import { createCoastalFlight } from './life/coastal-flight.js';
+import { createRailSwallow } from './life/rail-swallow.js';
+import { createButterflies } from './life/butterflies.js';
 import { decodeBake } from './terrain/bake-format.js';
 
 // Where the assets are (v11): next to the page, or, in the standalone build, on the CDN it sets
@@ -241,6 +243,20 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   const flight = createCoastalFlight();
   flight.group.visible = !hidden.has('life');
   scene.add(flight.group);
+  const railSwallow = createRailSwallow();
+  scene.add(railSwallow.group);
+  let butterflies = null;
+  // The heightfield and the grown leaf meshes finish asynchronously, in either order.
+  function placeButterflies() {
+    if (butterflies) {
+      scene.remove(butterflies.group);
+      butterflies.dispose();
+      butterflies = null;
+    }
+    if (!hf?.trail || !plants || hidden.has('life') || hidden.has('plants')) return;
+    butterflies = createButterflies(hf, plants);
+    scene.add(butterflies.group);
+  }
 
   createVegetation(renderer, { ...lightUniforms, ...grade.uniforms }, { detailScale: +(params.get('vegDetail') ?? 1), hideParts: (params.get('vegHide') || '').split(',').filter(Boolean) })
     .then((p) => {
@@ -248,6 +264,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
       plants.group.visible = !hidden.has('plants');
       scene.add(plants.group);
       if (hf) plants.setInstances(hf.plants);
+      placeButterflies();
       farLand.setVegetation(plants);
       plantsReady = true;
       emit('plants', plants);
@@ -356,6 +373,9 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     plants?.setInstances(hf.plants);
     trail.update(hf.trail, hf);
     flight.setTerrain(hf);
+    railSwallow.reset(hf);
+    if (hidden.has('life') || hidden.has('trail')) railSwallow.group.visible = false;
+    placeButterflies();
     shadowDirty = true;
     loadedFrames = 0;
     emit('terrain', hf);
@@ -432,8 +452,13 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   // bench in capture.mjs times this.
   function renderFrame() {
     // The plants near the camera are picked for where it is now (near.js).
-    if (plants) plants.update(hf?.extent, camera, simTime);
-    if (flight.group.visible && hf) flight.update(simTime, motionPreference.matches);
+    const stillWildlife = motionPreference.matches;
+    // Resting insects follow the wind-deformed leaf. Hold that same wind pose for
+    // reduced motion so all six feet keep contact while the animal stays still.
+    if (plants) plants.update(hf?.extent, camera, stillWildlife ? 0 : simTime);
+    if (flight.group.visible && hf) flight.update(simTime, stillWildlife);
+    if (railSwallow.group.visible && hf) railSwallow.update(simTime, camera, stillWildlife);
+    butterflies?.update(simTime, camera, stillWildlife);
     trail.cullLashings(camera);
     strandline.cull(camera, renderer.domElement.height);
     atmosphere.update(camera);
@@ -474,7 +499,8 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     THREE, params, state, layout, renderer, scene, camera, terrain, farLand, water, trail, sky, skyDome, atmosphere, grade, clouds, sunShadow,
     timeCtl, governor, hidden, on, groundAt, setPose, setSize, renderFrame, frame, advance, placeSun, relight, regenerate,
     regenerateSoon, terrainCloudShadows,
-    flight,
+    flight, railSwallow,
+    get butterflies() { return butterflies; },
     get plants() { return plants; },
     get hf() { return hf; },
     get simTime() { return simTime; },
