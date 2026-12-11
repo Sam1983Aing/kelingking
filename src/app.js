@@ -46,6 +46,7 @@ import { PHOTO_DAY, PHOTO_HOUR, sunAtHour } from './sky/sun.js';
 import { TIME_OF_DAY, lightingPreset } from './sky/time-of-day.js';
 import { createGrade } from './post/grade.js';
 import { createCliffShadow } from './terrain/cliff-shadow.js';
+import { createStrandline } from './terrain/strandline.js';
 import { createSunShadow } from './terrain/sun-shadow.js';
 import { loadSurfaceTextures } from './terrain/surface-textures.js';
 import { createVegetation } from './veg/plants.js';
@@ -201,6 +202,8 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   terrain.uniforms.uRockfallDepth = { value: cliffShadow.loose.depth };
   terrain.uniforms.uRockfallMatrix = { value: cliffShadow.loose.matrix };
   scene.add(terrain.mesh);
+  const strandline = createStrandline(lightUniforms, grade.uniforms, cliffShadow);
+  terrain.mesh.add(strandline.group);
   if (params.get('bounce') === '0') terrain.uniforms.uBounceAlb.value.forEach((v) => v.set(0, 0, 0));
   // Cloud shadows on the island only when clouds can get over it (the ground shader leaves
   // them out otherwise; it is the most expensive shader on screen). Clouds start at the clear
@@ -312,6 +315,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     if (data.id !== genId) return;
     hf = data;
     terrain.update(hf);
+    strandline.update(hf, layout.beach, water.uniforms.uRunup.value);
     const tex = new THREE.DataTexture(hf.water, hf.N, hf.N, THREE.RGBAFormat, THREE.HalfFloatType);
     tex.minFilter = THREE.LinearFilter;
     tex.magFilter = THREE.LinearFilter;
@@ -411,6 +415,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     // The plants near the camera are picked for where it is now (near.js).
     if (plants) plants.update(hf?.extent, camera, simTime);
     trail.cullLashings(camera);
+    strandline.cull(camera, renderer.domElement.height);
     atmosphere.update(camera);
     if (sky.visible && skyDome.material.uniforms.uHasClouds.value && skyInView()) clouds.render(simTime, camera);
     renderer.render(scene, camera);
