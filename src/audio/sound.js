@@ -17,7 +17,7 @@ import { createCostume } from './costume.js';
 
 const KEY = 'kelingking-sound';
 const STRIDE = 0.75;           // metres per footstep
-const STEP_GAP = 0.3;          // seconds: never faster than this, however fast the scroll
+const STEP_GAP = 0.42;         // seconds: a brisk walk at most, however fast the scroll (0.3 ran)
 const AHEAD = 0.18;            // seconds: how far ahead a crash is scheduled from its column's rate
 
 // Levels along the walk (tau: 0 over the bay, 1 the viewpoint, 4 the foot of the cliff, 5 the water).
@@ -142,7 +142,7 @@ export function createSound({ app, params, button }) {
         if (strideAcc >= STRIDE && tOut - lastStep >= STEP_GAP) {
           strideAcc = Math.min(strideAcc - STRIDE, STRIDE);
           lastStep = tOut; stepN++;
-          events.push({ type: 'step', at: tOut, surface, level: surface === 'sand' ? 0.8 : 1, up: dW < 0, knock: surface === 'earth' && stepN % 2 === 0 });
+          events.push({ type: 'step', at: tOut, surface, level: surface === 'sand' ? 0.8 : 1, up: dW < 0, knock: surface === 'earth' && stepN % 2 === 0, foot: stepN % 2 });
         }
       }
     } else strideAcc = 0;

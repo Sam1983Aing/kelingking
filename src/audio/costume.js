@@ -19,9 +19,9 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   // ---------------------------------------------------------------- master, space, groups
   const master = ctx.createGain(), hp = ctx.createBiquadFilter(), comp = ctx.createDynamicsCompressor(), trim = ctx.createGain();
   hp.type = 'highpass'; hp.frequency.value = 28;
-  comp.threshold.value = -20; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.3; comp.knee.value = 8;
+  comp.threshold.value = -9; comp.ratio.value = 3; comp.attack.value = 0.003; comp.release.value = 0.3; comp.knee.value = 8;
   master.gain.value = 0;
-  trim.gain.value = 0.42;
+  trim.gain.value = 0.465;
   master.connect(hp).connect(comp).connect(trim).connect(ctx.destination);
 
   // Open air: a short, dark space, so the crash and the birds have somewhere to go.
@@ -38,9 +38,11 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   space.connect(spaceRet).connect(master);
 
   const group = (name, v = 1) => { const g = ctx.createGain(); g.gain.value = !only || only.includes(name) ? v : 0; g.connect(master); return g; };
-  const G = { sea: group('sea'), crash: group('crash', 1.5), wash: group('wash'), wind: group('wind'), leaves: group('leaves'), steps: group('steps'), birds: group('birds') };
-  const send = (name) => { const g = ctx.createGain(); g.gain.value = !only || only.includes(name) ? 1 : 0; g.connect(space); return g; };
-  const S = { crash: send('crash'), birds: send('birds'), steps: send('steps') };
+  // (Sam, 11 Dec: the waves 25% softer than the first take, the crash and the wash.)
+  const G = { sea: group('sea'), crash: group('crash', 1.125), wash: group('wash', 0.75), wind: group('wind'), leaves: group('leaves'), steps: group('steps'), birds: group('birds') };
+  const send = (name, v = 1) => { const g = ctx.createGain(); g.gain.value = !only || only.includes(name) ? v : 0; g.connect(space); return g; };
+  // (Steps in open air: only a touch of the space, or they sound like a hallway.)
+  const S = { crash: send('crash', 0.75), birds: send('birds'), steps: send('steps', 0.12) };
 
   // ---------------------------------------------------------------- helpers
   const loop = (offset) => { const n = ctx.createBufferSource(); n.buffer = noise; n.loop = true; n.start(0, offset); return n; };
@@ -82,8 +84,10 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   leafSrc.connect(leafHp).connect(leafBp).connect(leafG).connect(G.leaves);
 
   function follow(L, t) {
-    set(seaLowG.gain, 0.5 * L.sea, t, 0.25);
-    set(seaHissG.gain, 0.32 * L.sea * L.breath, t, 0.3);
+    // (Sam, 11 Dec: the water 25% softer by the beach. bright is how close the sea is.)
+    const near = 1 - 0.25 * L.bright;
+    set(seaLowG.gain, 0.5 * L.sea * near, t, 0.25);
+    set(seaHissG.gain, 0.32 * L.sea * L.breath * near, t, 0.3);
     set(seaLp.frequency, 900 + 3600 * L.bright, t, 0.3);
     set(windG.gain, 0.42 * L.wind * (0.4 + 0.8 * L.gust), t, 0.18);
     set(windBand.frequency, 300 + 520 * L.gust, t, 0.25);
@@ -130,28 +134,52 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
     }
   }
 
-  // Footsteps. Concrete: a hard heel and a scuff. Earth and logs: a soft thud and a crunch,
-  // and every other step on the logs a hollow knock. Sand: a hush.
-  function step(t, surface, level, up, knock) {
-    const v = level * (0.85 + 0.3 * rnd()) * (up ? 0.9 : 1), k = (0.93 + 0.14 * rnd()) * (up ? 0.92 : 1);
-    const out = gain(0.32); out.connect(G.steps); out.connect(S.steps);
+  // Footsteps (second version, Sam: "too loud, make better footsteps"). A real step is two
+  // touches, the heel and then the roll onto the toe 70 to 110 ms later, softer. Everything is
+  // shaped noise, no tones (the first version's sine thumps sounded like a synth), each step a
+  // little different, the feet a little apart left and right.
+  //   concrete  a dull heel, a dry tap and a scuff of grit as the toe rolls
+  //   earth     a soft thud and a crunch of small stones that spreads under the foot
+  //   logs      a short woody knock (resonant noise) with dirt on it
+  //   sand      the foot sinking in, a hush, and the sand sliding off as it lifts
+  const hit = (at, dur, type, f, q, peak, attack, decay, out) => {
+    const fl = filter(type, f, q), g = gain(); burst(at, dur, fl); fl.connect(g).connect(out);
+    env(g, at, peak, attack, decay);
+  };
+  const grains = (at, spread, n, fLo, fHi, peak, out) => {
+    for (let i = 0; i < n; i++) {
+      const gt = at + spread * rnd() ** 1.6;
+      hit(gt, 0.012, 'bandpass', fLo + (fHi - fLo) * rnd(), 1.5 + 2 * rnd(), peak * (0.35 + 0.65 * rnd()), 0.0008, 0.004 + 0.01 * rnd(), out);
+    }
+  };
+  function step(t, surface, level, up, knock, foot) {
+    const v = level * (0.75 + 0.5 * rnd()) * (up ? 0.85 : 1), k = 0.9 + 0.2 * rnd();
+    const roll = t + 0.07 + 0.04 * rnd();
+    const out = pan(foot ? 0.1 : -0.1), bus = gain(0.64);
+    out.connect(bus); bus.connect(G.steps); bus.connect(S.steps);
     if (surface === 'concrete') {
-      const tg = gain(); osc('sine', 125 * k, t, t + 0.1, tg); tg.connect(out); env(tg, t, 0.5 * v, 0.008, 0.05);
-      const bp = filter('bandpass', 1700 * k, 1.0), sg = gain(); burst(t, 0.06, bp); bp.connect(sg).connect(out); env(sg, t, 0.3 * v, 0.005, 0.05);
-      const hp = filter('highpass', 4200, 0.7), gg = gain(); burst(t + 0.02, 0.05, hp); hp.connect(gg).connect(out); env(gg, t + 0.02, 0.14 * v, 0.003, 0.03);
+      hit(t, 0.08, 'lowpass', 240 * k, 0.6, 0.55 * v, 0.003, 0.045, out);        // the heel's weight
+      hit(t, 0.05, 'bandpass', 1250 * k, 1.1, 0.42 * v, 0.0015, 0.028, out);    // its tap
+      hit(roll, 0.05, 'bandpass', 1900 * k, 1.0, 0.2 * v, 0.002, 0.024, out);   // the toe
+      hit(roll, 0.09, 'bandpass', 3400 * k, 0.7, 0.07 * v, 0.02, 0.05, out);    // a scuff
+      grains(roll, 0.05, 4, 4000, 8000, 0.05 * v, out);                         // grit
     } else if (surface === 'earth') {
-      const tg = gain(); osc('sine', 88 * k, t, t + 0.14, tg); tg.connect(out); env(tg, t, 0.6 * v, 0.006, 0.08);
-      for (let i = 0; i < 7; i++) {
-        const at = t + 0.005 + rnd() * 0.06, bp = filter('bandpass', 1900 + 1800 * rnd(), 1.6), g = gain();
-        burst(at, 0.02, bp); bp.connect(g).connect(out); env(g, at, (0.1 + 0.16 * rnd()) * v, 0.001, 0.012 + 0.015 * rnd());
-      }
+      const e = 1.7; // (earth and logs are soft by nature: lifted to sit with the concrete)
+      hit(t, 0.1, 'lowpass', 170 * k, 0.6, 0.6 * v * e, 0.006, 0.07, out);
       if (knock) {
-        const kg = gain(); osc('sine', 235 * k, t, t + 0.15, kg); osc('sine', 520 * k, t, t + 0.1, kg);
-        kg.connect(out); env(kg, t, 0.22 * v, 0.002, 0.09);
+        hit(t, 0.06, 'bandpass', 460 * k, 6, 0.5 * v * e, 0.001, 0.05, out);
+        hit(t, 0.04, 'bandpass', 1050 * k, 7, 0.18 * v * e, 0.001, 0.03, out);
+        grains(t + 0.01, 0.06, 5, 1800, 4500, 0.08 * v * e, out);
+      } else {
+        grains(t, 0.09, 14, 1200, 4800, 0.16 * v * e, out);
+        hit(t + 0.01, 0.09, 'bandpass', 2400 * k, 0.6, 0.05 * v * e, 0.02, 0.05, out);
       }
+      grains(roll, 0.06, 6, 1500, 5000, 0.09 * v * e, out);
     } else {
-      const lp = filter('lowpass', 950 * k, 0.6), g = gain(); burst(t, 0.2, lp); lp.connect(g).connect(out); env(g, t, 0.5 * v, 0.025, 0.13);
-      const hp = filter('highpass', 3000, 0.6), h = gain(); burst(t + 0.01, 0.15, hp); hp.connect(h).connect(out); env(h, t + 0.01, 0.07 * v, 0.03, 0.1);
+      hit(t, 0.24, 'lowpass', 620 * k, 0.5, 0.42 * v, 0.04, 0.14, out);         // sinking in
+      hit(t + 0.02, 0.2, 'bandpass', 2300 * k, 0.6, 0.06 * v, 0.06, 0.1, out);   // the hush
+      grains(t + 0.03, 0.12, 8, 3000, 7000, 0.03 * v, out);
+      hit(t + 0.17, 0.14, 'lowpass', 1100 * k, 0.5, 0.1 * v, 0.04, 0.08, out);   // lifting out
     }
   }
 
@@ -191,7 +219,7 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   function play(e) {
     if (e.type === 'crash') crash(e.t, e.level, e.dist, e.pan);
     else if (e.type === 'wash') wash(e.t, e.level, e.pan);
-    else if (e.type === 'step') step(e.t, e.surface, e.level, e.up, e.knock);
+    else if (e.type === 'step') step(e.t, e.surface, e.level, e.up, e.knock, e.foot);
     else if (e.type === 'swallow') swallow(e.t, e.pan);
     else if (e.type === 'eagle') eagle(e.t, e.level, e.pan);
   }
