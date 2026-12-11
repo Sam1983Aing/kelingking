@@ -3345,3 +3345,9 @@ Sam approved the bamboo rails and continuous gravel ridge after about 54 minutes
 Sam approved the wildlife at 23:29 Toronto after about 44 minutes. Five rounds placed three white-bellied sea eagles along the cliff, a Pacific swallow on a bamboo rim, and two common grass yellows on the trail. Flight is repeatable at a fixed scene time. The swallow responds to an approaching visitor. Both butterflies follow the wind on their own leaf. The reduced-motion check held all six animals still at five sampled times.
 
 The first return flight crossed the hillside. The revised approach clears the terrain at both supported resolutions. The [stage report](../v35/6-life/REPORT.md) distinguishes Sam’s early approval from the measured scores and performance. The original frames, close views and two approved films are there too.
+
+## V35 stage 7 · Walking back up
+
+Sam approved the fourth walking preview at about 23:54 Toronto on December 10. Scrolling uphill turns the camera in roughly one second. The climb follows the stair center around the switchbacks. On the steep bend at 40 m, the old camera passed over the bank 51 cm from the centerline. The approved camera is 7 mm from center at that same stop. Its gaze follows the nearer treads around the inner rail.
+
+The final comparison includes both the original V34 and the Stage 6 handoff. The original has the earlier materials. All three downhill JPEGs match the approved starting scene byte for byte. The [stage report](../v35/7-walk-back/REPORT.md) includes the time, rounds, independent scores, frame timings, input checks and an evening replay.
