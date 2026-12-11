@@ -181,8 +181,8 @@ export function defaultLayout() {
       // below the lens (the slab across the bottom of the frame was the first try).
       pads: [{ name: 'viewpoint', at: [229.5, 237.95], half: [2.8, 1.95], heading: 175, round: 0.7, h: 150.4 }],
       sections: [
-        { kind: 'concrete', rails: 'timber', path: TRAIL.pavedSteps, width: 1.3, rise: 0.21, going: 0.26, grade: 1.15, flat: 0.03, jitter: 0 },
-        { kind: 'ridge', rails: 'timber', path: [...TRAIL.ridgeSteps, [160.57, 121.87], [155.5, 118.2]],
+        { kind: 'concrete', rails: 'ridge-bamboo', path: TRAIL.pavedSteps, width: 1.3, rise: 0.21, going: 0.26, grade: 1.15, flat: 0.03, jitter: 0 },
+        { kind: 'ridge', rails: 'ridge-bamboo', path: [...TRAIL.ridgeSteps, [160.57, 121.87], [155.5, 118.2]],
           // (1.2 m: the handrails in trail-top-railing.jpg are about 1.4 m apart.)
           width: 1.2, rise: 0.24, going: 0.34, grade: 0.75, flat: 0.16, jitter: 0.25 },
         // (It leaves the ridge in a hairpin of 1.5 m radius, turning right onto the slope.)

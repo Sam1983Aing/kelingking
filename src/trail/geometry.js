@@ -6,8 +6,8 @@
 //            steep stretches, following the ground on the gentle ones, with a skirt at each edge
 //            that tucks into the ground),
 //   logs     a log laid across each dirt riser, the top of it at the upper tread,
-//   posts and rails  the handrail on both sides: sawn timber (square posts, two plank rails)
-//            on the concrete steps and the ridge, bamboo lashed with blue rope lower down,
+//   posts and rails  the handrail on both sides: larger bamboo culms along the upper ridge
+//            and slimmer poles on the descent, joined with rope at the supports,
 //   lashings the cord lashings at every joint of the bamboo rails (v13),
 //   stones   loose limestone on the treads and the verges (v10).
 //
@@ -401,22 +401,25 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
     let q = 0.4 + rand() * 0.5, prev = null, span = 0;
     while (q < R.length - 1.2) {
       const sec = kindAt(q), bamboo = sec.rails === 'bamboo';
+      const ridgeBamboo = sec.rails === 'ridge-bamboo';
       const f = frame(q);
       const off = f.w / 2 + (bamboo ? 0.12 : 0.1);
       const px = f.x + f.nx * side * off, py = f.y + f.ny * side * off;
       const step = bamboo ? 1.45 + 0.6 * rand() : 2.0 + 0.2 * rand();
       // (No handrail across another stretch of the path, or on the platform.)
       if (clashes(px, py, q) || onPad(px, py, 0.4)) { prev = null; q += step; continue; }
-      if (prev && prev.bamboo !== bamboo) prev = null;
+      if (prev && prev.railStyle !== sec.rails) prev = null;
       const ground = heightAt(px, py);
       const base = Math.min(ground, f.hd) - 0.35;
       // (v10) Heights and leans vary; now and then a post has snapped off low.
       const broken = rand() < (bamboo ? 0.03 : 0.04);
       const height = broken ? 0.45 + 0.25 * rand() : (bamboo ? 0.95 + 0.12 * (rand() - 0.5) : 1.02 + 0.06 * (rand() - 0.5));
       const topH = f.hd + height;
-      const post = { span: span++, q, x: px, y: py, base, top: topH, hd: f.hd, bamboo, broken, height, lean: bamboo ? [(rand() - 0.5) * 0.09, (rand() - 0.5) * 0.09] : [(rand() - 0.5) * 0.05, (rand() - 0.5) * 0.05], f };
-      if (bamboo) {
-        const r = 0.032 + 0.01 * rand();
+      const post = { span: span++, q, x: px, y: py, base, top: topH, hd: f.hd, railStyle: sec.rails, broken, height, lean: bamboo ? [(rand() - 0.5) * 0.09, (rand() - 0.5) * 0.09] : [(rand() - 0.5) * 0.05, (rand() - 0.5) * 0.05], f };
+      if (bamboo || ridgeBamboo) {
+        // Larger culms fit the existing upper post stations. Deriving their radius
+        // from the station leaves the random sequence for the lower descent intact.
+        const r = bamboo ? 0.032 + 0.01 * rand() : 0.047 + 0.007 * Math.sin(q * 1.73) ** 2;
         const bx = px + post.lean[0] * (topH - base), by = py + post.lean[1] * (topH - base);
         post.matrix = cylinderBetween([px, base, py], [bx, topH, by], r);
         post.random = rand();
@@ -444,23 +447,26 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
           const hang = rand() < 0.03 ? -(0.25 + 0.2 * rand()) : 0;
           const endA = bamboo ? 0 : (rand() - 0.5) * 0.04, endB = bamboo ? 0 : (rand() - 0.5) * 0.04 + (rand() < 0.5 ? hang : 0);
           // Successive spans splice above/below one another at each post.
-          const lane = bamboo ? post.span % 2 : 0;
+          const lane = post.span % 2;
           const inset = 0.065;
           const sag = bamboo ? (rand() - 0.5) * 0.08 : 0;
           // A broken stump must have room for the rail and both turns of cord below its cut.
           if (endEase > 0.001 && ((prev.broken && hr + sag > prev.height - 0.12)
             || (post.broken && hr + sag > post.height - 0.12))) return;
           // (v13: drawn here, at the same place in the sequence, so the lashings can be sized to it.)
-          const railR = bamboo ? 0.022 + 0.006 * rand() : 0;
-          const a = [prev.x + prev.lean[0] * (hr + 0.35) + inX * inset, prev.hd + hr + sag + endA, prev.y + prev.lean[1] * (hr + 0.35) + inY * inset];
-          const b = [px + post.lean[0] * (hr + 0.35) + inX * inset, f.hd + hr + sag + endB, py + post.lean[1] * (hr + 0.35) + inY * inset];
-          if (bamboo) {
+          const railR = bamboo ? 0.022 + 0.006 * rand() : 0.030 + 0.006 * post.random;
+          if (bamboo || ridgeBamboo) {
             // Splices sit beside one another vertically, both against the post. The old outer
             // lane moved a pole 5 cm away from its support and could never be tightly lashed.
             const laneShift = (lane ? 1 : -1) * (railR + 0.004);
-            const section = pr => bambooAtHeight(pr.matrix, pr.random,
-              pr.hd + Math.min(hr + sag + laneShift, pr.height - 0.105));
-            const pa = section(prev), pb = section(post);
+            const section = (pr, offset) => {
+              const midHeight = ridgeBamboo
+                ? Math.min(hr + sag + offset, pr.height - 0.105 - railR - 0.004)
+                : hr + sag + offset;
+              return bambooAtHeight(pr.matrix, pr.random,
+                pr.hd + Math.min(midHeight + laneShift, pr.height - 0.105));
+            };
+            const pa = section(prev, endA), pb = section(post, endB);
             const dir0 = pb.center.map((v,i) => v-pa.center[i]);
             const dl = Math.hypot(...dir0); const dir = dir0.map(v=>v/dl);
             const contact = (pole, railT) => {
@@ -477,9 +483,13 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
             const rm=cylinderBetween(ca.map((v,i)=>v-d[i]*ext),cb.map((v,i)=>v+d[i]*ext),railR);
             const ri=bambooRails.push(rm,rand());
             // Consuming the same two random values preserves the posts after this span.
-            for(const [pr,ps,rt] of [[prev,pa,railT],[post,pb,1-railT]])
-              lashings.push(pr.index,ri,ps.t,rt,rand());
+            for (const [pr, ps, rt] of [[prev, pa, railT], [post, pb, 1 - railT]]) {
+              const tieSeed = bamboo ? rand() : (pr.random + rt * 7.13 + ri * 0.381966) % 1;
+              lashings.push(pr.index, ri, ps.t, rt, tieSeed);
+            }
           } else {
+            const a = [prev.x + prev.lean[0] * (hr + 0.35) + inX * inset, prev.hd + hr + sag + endA, prev.y + prev.lean[1] * (hr + 0.35) + inY * inset];
+            const b = [px + post.lean[0] * (hr + 0.35) + inX * inset, f.hd + hr + sag + endB, py + post.lean[1] * (hr + 0.35) + inY * inset];
             const mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])];
             const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             timberRails.push(boxAlong(mid, d, [Math.hypot(...d) + 0.12, 0.1, 0.032]), rand());
