@@ -151,7 +151,7 @@ function footOnTriangle(p, a, b, c) {
 // Preserve the original root-to-rock distance on each affected clump. A root
 // on a broad face and one tucked onto the lip of a shelf can have the same plan
 // position but different supporting triangles. Query them in all three axes.
-function seatClumps(bands, plants, original) {
+export function seatClumps(bands, plants, original) {
   const cells = new Map(),
     cell = 6,
     shifts = [];
