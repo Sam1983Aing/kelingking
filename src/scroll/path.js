@@ -319,7 +319,12 @@ export function buildDescent({ walk, groundAt, shots, eye = 1.6, view = { aspect
     const east = ahead[0] - from[0], north = ahead[1] - from[1];
     const distance = Math.hypot(east, north);
     const grade = Math.atan2(ahead[2] - from[2], distance) / R;
-    const yaw = Math.atan2(east, north) / R;
+    // Sight the next few treads first. On a straight the eyes can lead farther
+    // along the flight. At a hairpin that longer sightline crosses the inner rail.
+    const next = treadCentre(Math.max(0, w - 1.5));
+    const stepYaw = Math.atan2(next[0] - from[0], next[1] - from[1]) / R;
+    const flightYaw = Math.atan2(east, north) / R;
+    const yaw = stepYaw + 3 * Math.tanh(wrap(flightYaw - stepYaw) / 3);
     const pitch = Math.max(-24, Math.min(29, grade * .6 - 6));
     // The path opens onto the viewpoint. Settle on its seaward composition during
     // the last five metres so the guided flight can pick up its exact starting gaze.
