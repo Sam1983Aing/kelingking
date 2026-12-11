@@ -3335,3 +3335,7 @@ The final timesheet records 1 h 03 min. Round 6 won all seven blind comparisons 
 Sam approved round 5, scene commit `aad76f5`, after about 57 minutes on December 10. The clouds have wind-aligned crowns and the marcher takes shorter steps near thin edges. The surveyed coast extends beyond the former square boundary. The existing forest species bridge that boundary. Evening light passes through cliff and canopy shadows and fades as the camera turns away. The clifftop outline stayed exact, and the evening sun remained at bearing 280.07°, elevation 18.67°.
 
 The handoff records visual approval before the two-hour, six-round minimum. A sixth cloud-shading experiment was rendered separately and excluded from the handoff. The [stage report](../v35/4-sky/REPORT.md) contains the final blind scores, paired speed tests, timesheet and comparison film.
+
+## V35 stage 5 · Trail rails and bare ground
+
+Sam approved the bamboo rails and continuous gravel ridge after about 54 minutes on December 10. Five rounds replaced the upper timber with fitted culms, developed the rind and cut ends, weathered the cut bank, seated grit in the steps and grew roots and tufts outside the walking corridor. Two evening lenses recorded zero underlying ground pixels in the foreground gravel after the walking height was corrected. The fifth round retained the approved bamboo and walking surface. The [stage report](../v35/5-trail/REPORT.md) records all five rounds, final blind results and repeated frame times.

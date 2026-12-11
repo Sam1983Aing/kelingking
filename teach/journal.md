@@ -27,3 +27,9 @@ The blind judge chose round 6 in all seven views, scoring 6.5 to 7.5 out of 10. 
 ## V35 stage 4 · Sky and distant island
 
 MengTo/Skills commit `05c9baf`, refreshed December 10, 2026. I used `3d-sky-background` for the shared atmosphere and distance falloff, step 4 of `ride-particles-and-clouds` for density and transmittance, and `3d-sky-rays` for evening visibility. The catalog contains no standalone cloud skill. `iterate-until-verified` and `workflow-score-to-target` supplied the comparison process. Sam approved round 5. Reproduce the seven cameras with `node tools/v35/shots.mjs 4-sky after`. The report records the score and frame time against V34.
+
+## V35 stage 5 · Bamboo rail, tread and trail bank
+
+The MengTo catalog refresh returned commit `05c9baf` with 285 skills. We ran the `3d-wood-material` demo and studied its axial grain, linked roughness, cut faces and distance filtering. Timber posts and square boards along the upper flight and ridge became bamboo poles with wrapped joints. A shared, filtered surface follows the axis of each pole and separates the waxy rind from the cut end.
+
+`texture-3d-game-landscapes` guided the cut bank, sheltered grit and compacted walking line. `iterate-until-verified` and `workflow-score-to-target` guided the rendered comparisons and blind reviews. A deep first cut exposed an olive strip along the ridge. Keeping the original centre height and raising the soil beside it restored continuous gravel. Two evening lenses reproduced the correction. The stage report includes the fixed views and the rejected trial.
