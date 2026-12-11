@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Kelingking</title>
-  <meta name="description" content="Kelingking Beach on Nusa Penida, rebuilt in three.js. Scroll from high over the bay down the cliff path to the sand.">
+  <meta name="description" content="Kelingking Beach on Nusa Penida, rebuilt in three.js. A postcard falls onto the sand; scroll into it and walk the cliff path down to the boat.">
   <meta name="theme-color" content="#12110e">
   <!-- The tools (?shot=, ?capture, ?cam=) get the bare stage; everything else is the landing page. -->
   <script>document.documentElement.className = /[?&](shot|capture|cam)(=|&|$)/.test(location.search) ? 'tool' : 'scroll';</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Vujahday+Script&family=Jost:wght@400;500&display=swap">
+  <link rel="preload" as="image" type="image/webp" href="assets/hero/sand-clean.webp">
   <link rel="stylesheet" href="src/scroll/page.css">
   <script type="importmap">
     {
@@ -26,23 +27,51 @@
   </script>
 </head>
 <body>
-  <div id="stage"><img id="ref" alt=""></div>
+  <!-- The table (from the Turun landing page, v36): a photograph of sand in the shade of a palm,
+       and a postcard falling onto it, in the middle of the screen. The picture on the card is the
+       live scene (#stage), held still. Scrolling brings the card up until its picture is the
+       whole screen (src/scroll/postcard.js). For the tools these wrappers make no boxes at all. -->
+  <div class="table">
+    <div class="world">
+      <canvas class="ground" aria-hidden="true"></canvas>
+      <div class="card">
+        <div class="card__shadow"><i></i><i></i><i></i><i></i></div>
+        <div class="card__flip">
+          <div class="card__paper">
+            <p class="card__caption"><span>Kelingking Beach, Nusa Penida</span><span>8°45′S 115°28′E</span></p>
+          </div>
+          <div id="stage"><img id="ref" alt=""></div>
+          <div class="card__finish"></div>
+          <div class="card__shade"></div>
+        </div>
+      </div>
+      <!-- The two palms' shadows on the sand, and the script that draws them and lays the sand
+           before the first frame (src/scroll/first.js). palm.js takes them over and moves them. -->
+      <div class="fx fx-shade fx-first" data-shade="far" aria-hidden="true"><canvas class="fx__fill"></canvas></div>
+      <div class="fx fx-shade fx-first" data-shade="near" aria-hidden="true"><canvas class="fx__fill"></canvas></div>
+    </div>
+    <script src="src/scroll/first.js"></script>
+    <div class="table__light"></div>
+  </div>
   <div id="status"></div>
 
   <div class="page">
     <div class="loader" role="status" aria-live="polite">
       <p class="label">Nusa Penida, Bali</p>
-      <p class="loader__title">Kelingking</p>
+      <p class="loader__title" aria-label="Kelingking"><span class="loader__ghost" aria-hidden="true">Kelingking</span><span class="loader__fill" aria-hidden="true"><span class="loader__sea"><span class="loader__wave"><span class="loader__unwave"><span class="loader__unsea">Kelingking</span></span></span></span></span></p>
       <div class="loader__bar"><span></span></div>
       <p class="loader__step"><span class="loader__count">000</span><span class="loader__what">Raising the headland</span></p>
       <p class="loader__fail">This needs WebGL 2 and a reasonably recent graphics chip, and this browser could not start it. It runs best in Chrome or Safari on a laptop.</p>
     </div>
 
-    <div class="scrim"></div>
+    <!-- The curtain: blank paper over everything for a jump from the menu. -->
+    <div class="cover" aria-hidden="true"></div>
 
+    <!-- The frame round the scene (v36): no name or menu on the sand, so nothing is written
+         round the card. In the scene: the place, the height and the clock. -->
     <header class="hud">
-      <a class="hud__mark" href="#" data-top>Kelingking</a>
-      <p class="hud__where"><span class="hud__lat">8°45′07″S</span><span class="hud__lon">115°28′24″E</span><span class="hud__alt">1,096 m</span></p>
+      <a class="hud__mark" href="#" data-top aria-label="Kelingking, back to the top"><b>Kelingking</b><span>Nusa Penida, <i>Bali</i></span></a>
+      <p class="hud__where"><span class="hud__lat">8°45′07″S</span><span class="hud__lon">115°28′24″E</span><span class="hud__alt">1,096 m</span><span class="hud__clock clock">06:10</span></p>
     </header>
 
     <div class="scene-controls">
@@ -59,60 +88,62 @@
       </div>
     </div>
 
+    <!-- The altimeter: from the railing (150 m) to the water. -->
     <aside class="rail" aria-hidden="true">
+      <p class="rail__end rail__end--top">The railing</p>
       <div class="rail__line"></div>
       <div class="rail__fill"></div>
       <div class="rail__mark"><span></span></div>
+      <p class="rail__end rail__end--foot">The sea</p>
     </aside>
 
-    <!-- The words. data-tau: where on the way down (src/scroll/path.js, 0 over the bay to 5 at the
-         water) each block shows, from and to. -->
+    <!-- The words. data-hero: while the card is that far up off the sand (0 at rest, 1 full
+         screen). data-tau: where on the way down (src/scroll/path.js, to 5 at the water).
+         data-end: how far into the ending (0 the last frame, 1 the back of the card). -->
     <main class="words">
-      <section class="hero" data-tau="-1,0.012">
-        <p class="label">Nusa Penida, Bali</p>
-        <h1 class="display" data-lines>The long way down to <em>Kelingking</em></h1>
-        <p class="body">A limestone headland with a white beach at its foot and one steep path down to it. Scroll to walk it.</p>
-        <p class="cue"><i></i>Scroll</p>
+      <section class="note note--xl at-bl" id="walk" data-tau="0.972,1.03">
+        <p class="label"><b>The railing</b><span>150 m above the sand</span></p>
+        <h2 class="display" data-lines>This is where everyone turns <em>back</em>.</h2>
+        <p class="body">The photo gets taken from this platform. Then it's the car park and the fast boat home. You're going the other way.</p>
       </section>
 
-      <section class="chapter" data-tau="0.1,0.72">
-        <div class="chapter__head"><span class="chapter__num">01</span><p class="label">From the air</p></div>
-        <h2 class="display" data-lines>Everyone calls it the <em>T-Rex</em>.</h2>
-        <p class="body">From up here you can see why: a long neck of rock, and a head with its jaw in the sea.</p>
+      <!-- Down the steps to the ridge. (This line was on the ridge, through the day's time lapse,
+           until the first spread moved there: the lapse now starts as that card comes up, LAPSE in
+           scroll.js, and the clock in the frame runs with it.) -->
+      <section class="note note--m at-l" data-tau="1.08,1.5">
+        <p class="label"><b class="clock">06:10</b><span>The steps · 130 m</span></p>
+        <h2 class="display" data-lines>We leave at first <em>light</em>.</h2>
+        <p class="body">Before the day boats land and the heat sets in. Six walkers, and a guide who has done this a thousand times.</p>
       </section>
 
-      <section class="chapter" data-tau="0.975,1.02">
-        <div class="chapter__head"><span class="chapter__num">02</span><p class="label">The clifftop · 150 m</p></div>
-        <h2 class="display" data-lines>Most people stop at the <em>railing</em>.</h2>
-        <p class="body">They take the photo from this platform and head back to the car park. The beach is another 150 metres down.</p>
+      <!-- Where the time lapse arrives: evening over the cove (the camera rests here, COVE). -->
+      <section class="note note--xl at-bl" data-tau="2.17,2.235">
+        <p class="label"><b>17:40</b><span>The cove · 88 m</span></p>
+        <h2 class="display" data-lines>Stay until<br>the light <em>turns</em>.</h2>
+        <p class="body">By half past five the cove has gone gold. That's when the boat comes for you.</p>
       </section>
 
-      <section class="chapter" data-tau="1.3,2.03">
-        <div class="chapter__head"><span class="chapter__num">03</span><p class="label">The ridge · 95 m</p></div>
-        <h2 class="display" data-lines>The path runs along the <em>spine</em>.</h2>
-        <p class="body">Concrete steps first, then a ridge a few metres wide with a long drop on either side.</p>
-      </section>
-
-      <section class="chapter" data-tau="2.3,3.04">
-        <div class="chapter__head"><span class="chapter__num">04</span><p class="label">The switchbacks · 55 m</p></div>
+      <section class="note note--xl at-bl" data-tau="2.44,3.02">
+        <p class="label"><b>The switchbacks</b><span>55 m</span></p>
         <h2 class="display" data-lines>Then it gets <em>steep</em>.</h2>
-        <p class="body">Packed earth and bamboo rails, back and forth down the face above the beach. Your legs will know about it tomorrow.</p>
+        <p class="body">Packed earth and bamboo rails, about four hundred steps of it. This is the part that keeps the beach empty.</p>
       </section>
 
-      <section class="chapter on-light" data-tau="3.97,4.6">
-        <div class="chapter__head"><span class="chapter__num">05</span><p class="label">The sand · 2 m</p></div>
-        <h2 class="display" data-lines>White coral sand, and a lot of <em>noise</em>.</h2>
-        <p class="body">The swell comes straight in off the Indian Ocean and breaks close to the beach. Most people only go in up to their knees.</p>
+      <section class="note note--xl at-c on-light" data-tau="3.99,4.5">
+        <p class="label"><b>The sand</b><span>2 m</span></p>
+        <h2 class="display" data-lines>Nobody else<br>is <em>here</em>.</h2>
+        <p class="body">No sunbeds, no speakers, no day trippers. Just the surf doing the talking. Nobody swims, the break is too heavy. You came for the quiet.</p>
       </section>
 
-      <footer class="end" data-tau="4.96,9">
-        <div class="end__card">
-          <p class="label">Kelingking Beach · 8°45′05″S 115°28′23″E</p>
-          <h2 class="display" data-lines>You made it <em>down</em>.</h2>
-          <p class="body">Getting back up is the hard part.</p>
-          <div class="end__actions"><button class="button" type="button" data-top>Climb back up</button></div>
-          <p class="end__credits">A real place, rebuilt in three.js. Terrain from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> data, © OpenStreetMap contributors. Rock, sand and path textures from Poly Haven (CC0). The plants are grown in code. Daylight follows 6 April 2025; the night view is moonlit.</p>
-        </div>
+      <section class="note note--xl at-bl" id="boat" data-tau="4.9,5.01">
+        <p class="label"><b>17:40</b><span>Past the break</span></p>
+        <h2 class="display" data-lines>And you don't climb back <em>up</em>.</h2>
+        <p class="body">A jukung waits off the beach at golden hour. It takes you round the head and home, with the cliff you walked down going pink behind you.</p>
+      </section>
+
+      <!-- v36: the credits, at the boat (the landing page had them under the card's back). -->
+      <footer class="foot foot--scene" data-tau="4.97,9">
+        <p class="foot__credits">Built with three.js<span>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</span><span>Rock, sand and path textures from Poly Haven (CC0)</span></p>
       </footer>
     </main>
 

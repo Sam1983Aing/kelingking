@@ -27,6 +27,8 @@
 //                      (src/sky/clouds.js); cloudDefines=LIGHT_STEPS:3,FINE_DIV:4.0 its shader's
 //                      step counts and shape constants, for timing (tools/cloud-bench.mjs)
 //   trail=0            no path (v6): the ground uncarved, no steps, rails or plants cleared for it
+//   boat=0             no jukung (v36, from the Turun landing page); boat=east,north[,heading] moors it elsewhere
+//   moor=0             no mooring post and stern line; moor=east,north stands the post elsewhere
 //   faceStep=0.55      spacing of the face strips' vertices near the headland (metres)
 //   vegDetail=1        (v7) how far the full plants reach before their lighter level (0: none)
 //   vegHide=near:grass,impostor   (v7) leave out plant meshes by the start of their names
@@ -57,11 +59,14 @@ import { createCoastalFlight } from './life/coastal-flight.js';
 import { createRailSwallow } from './life/rail-swallow.js';
 import { createButterflies } from './life/butterflies.js';
 import { attachPerchShadows } from './life/butterfly-shadow.js';
+import { createJukung } from './boat/jukung.js';
 import { decodeBake } from './terrain/bake-format.js';
 
 // Where the assets are (v11): next to the page, or, in the standalone build, on the CDN it sets
 // in globalThis.__klAssets ({ textures, bake }).
-export const ASSETS = globalThis.__klAssets ?? { textures: 'assets/textures/', bake: 'assets/terrain/terrain-1024.bin' };
+// (v36: heroPalm, heroLeaf: the sand the postcard falls onto, with no shadows in it, and the
+// palm leaf's cut-out, both Sam's pictures from the Turun landing page, assets/hero/CREDITS.md.)
+export const ASSETS = { textures: 'assets/textures/', bake: 'assets/terrain/terrain-1024.bin', heroPalm: 'assets/hero/sand-clean.webp', heroLeaf: 'assets/hero/palm-leaf.webp', ...globalThis.__klAssets };
 
 // capture: a still for the tools (pixel ratio 1, 2048 terrain, the drawing buffer kept for
 // screenshots). keepBuffer: keep the drawing buffer without the rest (recording the scroll).
@@ -287,6 +292,11 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   trail.uniforms.uClayT.value = state.clay ? 1 : 0;
   let trailReady = false;
   trail.ready.then(() => { trailReady = true; emit('trail'); checkLoaded(); });
+  // The jukung at anchor off the beach (src/boat/, from the Turun landing page, v36), lit the
+  // same way and afloat on the sea's own waves, with its mooring post and stern line.
+  const boat = params.get('boat') === '0' ? null : createJukung({ renderer, water, lightUniforms, gradeUniforms: grade.uniforms,
+    shared: { uExtent: terrain.uniforms.uExtent, uSunShadow: water.uniforms.uSunShadow }, place: params.get('boat'), mooring: params.get('moor') });
+  if (boat) scene.add(boat.group);
   for (const name of hidden) {
     if (name === 'trail') trail.group.visible = false;
     if (name === 'terrain') terrain.mesh.visible = false;
@@ -461,6 +471,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     if (railSwallow.group.visible && hf) railSwallow.update(simTime, camera, stillWildlife);
     butterflies?.update(simTime, camera, stillWildlife);
     trail.cullLashings(camera);
+    boat?.update(simTime, camera, hf);
     strandline.cull(camera, renderer.domElement.height);
     atmosphere.update(camera);
     if (sky.visible && skyDome.material.uniforms.uHasClouds.value && skyInView()) clouds.render(simTime, camera);
@@ -497,7 +508,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   }
 
   return {
-    THREE, params, state, layout, renderer, scene, camera, terrain, farLand, water, trail, sky, skyDome, atmosphere, grade, clouds, sunShadow,
+    THREE, params, state, layout, renderer, scene, camera, terrain, farLand, water, trail, boat, sky, skyDome, atmosphere, grade, clouds, sunShadow,
     timeCtl, governor, hidden, on, groundAt, setPose, setSize, renderFrame, frame, advance, placeSun, relight, regenerate,
     regenerateSoon, terrainCloudShadows,
     flight, railSwallow,
