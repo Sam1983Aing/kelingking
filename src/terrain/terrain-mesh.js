@@ -88,6 +88,7 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
     uContours: { value: 0 },
     uClay: { value: 0 },
     uBeachTop: { value: 4.6 },
+    uSandStepOrigin: { value: new THREE.Vector2(1e5, 1e5) },
     uSandAlb: { value: surfaceAlbedo('aerial_beach_01') },
     uWetTint: { value: new THREE.Vector3(...WET_SAND) },
     // The swash's clock and settings come from the sea (main.js shares its uniforms).
@@ -145,6 +146,9 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
   const setDrawGeometry = makeTerrainPasses(mesh);
 
   function update(hf) {
+    const line = hf.trail?.line;
+    if (line?.x.length) uniforms.uSandStepOrigin.value.set(line.x.at(-1),line.y.at(-1));
+    else uniforms.uSandStepOrigin.value.set(1e5,1e5);
     const { positions, normals, index, rock, horizon } = hf.mesh;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(positions, 3));

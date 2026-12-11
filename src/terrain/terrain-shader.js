@@ -4,6 +4,7 @@
 // (R = ground height, G = metres offshore, B = beach weight).
 // World coordinates: x = east, y = up, z = south. Map coordinates g = (x, -z) = (east, north).
 
+import { SAND_STEPS_GLSL } from './sand-footprints.js';
 import { SUN_SHADOW_GLSL } from './sun-shadow.js';
 import { STRATA, SHADOW_ROWS } from './strata.js';
 import { SURFACES } from './surfaces.js';
@@ -394,45 +395,7 @@ Surf topLayer(int layer, float tile, vec2 rot, vec2 off, bool withColor) {
   return s;
 }
 
-// Five lightly used routes across the upper beach. Each walker leaves alternating, spaced
-// impressions along a gently wandering line. World coordinates keep them from repeating with
-// the sand scans, and the rest of the beach stays undisturbed.
-vec3 beachPrints(vec2 g) {
-  vec2 uv = vec2(g.x + g.y, g.x - g.y) * 0.70710678;
-  vec3 mark = vec3(0.0); // normal tilt x/z, cavity
-  if (uv.x < 179.0 || uv.x > 242.0 || uv.y < -77.0 || uv.y > -28.0) return mark;
-  for (int i = 0; i < 5; i++) {
-    vec4 walk = i == 0 ? vec4(-44.15, 0.050, 185.0, 228.0)
-      : i == 1 ? vec4(-50.5, 0.065, 181.0, 222.0)
-      : i == 2 ? vec4(-34.0, -0.050, 185.0, 225.0)
-      : i == 3 ? vec4(-62.0, 0.030, 188.0, 230.0)
-      : vec4(-72.0, -0.075, 185.0, 241.0);
-    if (abs(uv.y - walk.x - walk.y * (uv.x - 200.0)) > 0.9) continue;
-    float stride = 0.63 + 0.028 * float(i);
-    float stepNo = floor((uv.x - walk.z) / stride + 0.5);
-    float at = walk.z + stepNo * stride;
-    if (at < walk.z || at > walk.w || abs(uv.x - at) > 0.25) continue;
-    float rnd = th12(vec2(stepNo + 31.0, float(i) * 17.0 + 7.0));
-    float u = uv.x - at + (rnd - 0.5) * 0.075;
-    float side = mod(stepNo, 2.0) < 1.0 ? -0.135 : 0.135;
-    float line = walk.x + walk.y * (at - 200.0) + 0.46 * sin(at * 0.11 + float(i) * 1.7);
-    float v = uv.y - line - side - (rnd - 0.5) * 0.065;
-    if (abs(v) > 0.16) continue;
-    float a = 0.145 * (0.92 + 0.15 * rnd);
-    float b = 0.075 * (0.9 + 0.2 * rnd) * (1.0 + 0.16 * smoothstep(-a, a, u));
-    float r2 = u * u / (a * a) + v * v / (b * b);
-    if (r2 >= 1.0) continue;
-    float core = 1.0 - r2;
-    float fade = smoothstep(walk.z, walk.z + 1.2, at) * (1.0 - smoothstep(walk.w - 1.2, walk.w, at));
-    float depth = (0.026 + 0.013 * rnd) * fade;
-    // Height -depth*(1-r²)²: its derivative makes a rounded wall, not a stamped outline.
-    float dhdu = 4.0 * depth * core * u / (a * a);
-    float dhdv = 4.0 * depth * core * v / (b * b);
-    mark.xy += vec2(-dhdu - dhdv, dhdu - dhdv) * 0.70710678;
-    mark.z = max(mark.z, core * core * fade);
-  }
-  return mark;
-}
+${SAND_STEPS_GLSL}
 
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -998,21 +961,18 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
         sd.ao *= 1.0 - 0.16 * chip;
         slope += d * (0.30 * chip);
       }
-      float cav = 0.0;
-      // At arm's length the five walking lines have individual heel-sized hollows. Fade their
-      // relief as each print becomes smaller than a few pixels from the stairs.
-      float printW = (1.0 - smoothstep(0.06, 0.16, fp)) * mix(0.18, 1.0, 1.0 - firm);
-      vec3 tr = vec3(0.0);
-      if (printW > 0.0) {
-        tr = beachPrints(g);
-        cav = tr.z * printW;
-      }
-      slope *= reliefW;
-      sd.dn += vec3(-slope.x, 0.0, slope.y) + vec3(tr.x, 0.0, tr.y) * printW * reliefW;
-      // In a print the sand is disturbed, a touch darker and duller, and the pit sees less sky;
-      // the pushed-up rims are fresh dry grains, a touch lighter.
-      sd.color *= (1.0 - 0.18 * cav) * (1.0 + lumpH * 1.5 * reliefW);
-      sd.ao *= 1.0 - 0.5 * cav;
+      float stepWeight=(1.0-smoothstep(.031,.096,fp))*smoothstep(.015,.12,h)*sand;
+      float depthW=mix(1.0,.60,firm)*(1.0-smoothstep(.67,1.0,wetS));
+      vec4 tr=beachPrints(g,P,fp,depthW);
+      float cav=smoothstep(.0004,.022,-tr.z)*stepWeight;
+      float pressed=smoothstep(.0008,.011,-tr.z)*stepWeight;
+      float rim=smoothstep(.001,.009,tr.z)*stepWeight;
+      slope*=reliefW*(1.0-.65*cav);
+      sd.dn+=vec3(-slope.x,0.0,slope.y)+vec3(tr.x,0.0,tr.y)*stepWeight;
+      sd.color*=(1.0-.21*cav-.22*pressed+.045*rim)*(1.0+lumpH*1.5*reliefW);
+      sd.rough=mix(sd.rough,.63,pressed*.42);
+      sd.ao*=1.0-.23*cav;
+      tFineShadow*=mix(1.0,tr.w,stepWeight);
       // The pits shade the sun too: grains and the pit's own rim throw tiny shadows the
       // relief is too coarse to cast. And trodden sand seen at a low angle shows more of the
       // shaded sides of its lumps than it does from above (from the clifftop, looking down at

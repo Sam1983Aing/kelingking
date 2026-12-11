@@ -2,6 +2,7 @@
 // per surface. Arrays keep the sampler count down: WebGL only guarantees 16 per shader.
 
 import * as THREE from 'three';
+import { packSandSteps } from './sand-footprints.js';
 import { SURFACES } from './surfaces.js';
 
 // A scan that will not load becomes (v11, the standalone file offline) flat, in the scan's own
@@ -52,6 +53,7 @@ export async function loadSurfaceTextures(base = 'assets/textures/', list = SURF
     arrayTexture('mask', 1024, THREE.NoColorSpace, base, list),
   ]);
   if (list === SURFACES) {
+    await packSandSteps(color);
     // The terrain uses tangent X/Y only. The original roughness and AO maps
     // have the same dimensions, transfer function and filtering as the normals.
     const packed = normal.image.data, masks = mask.image.data;
