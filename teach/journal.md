@@ -33,3 +33,9 @@ MengTo/Skills commit `05c9baf`, refreshed December 10, 2026. I used `3d-sky-back
 The MengTo catalog refresh returned commit `05c9baf` with 285 skills. We ran the `3d-wood-material` demo and studied its axial grain, linked roughness, cut faces and distance filtering. Timber posts and square boards along the upper flight and ridge became bamboo poles with wrapped joints. A shared, filtered surface follows the axis of each pole and separates the waxy rind from the cut end.
 
 `texture-3d-game-landscapes` guided the cut bank, sheltered grit and compacted walking line. `iterate-until-verified` and `workflow-score-to-target` guided the rendered comparisons and blind reviews. A deep first cut exposed an olive strip along the ridge. Keeping the original centre height and raising the soil beside it restored continuous gravel. Two evening lenses reproduced the correction. The stage report includes the fixed views and the rejected trial.
+
+## V35 stage 6 · Cliff flight and perching
+
+The refreshed MengTo catalog was at `05c9baf`. Animate Procedural Birds supplied the shoulder and wrist phases, foot-space pivot and separately moving head and tail. Perching Butterfly supplied the four flight phases and a wing hinge at the thorax. Its support is the actual animated triangle in the naupaka shrub. Iterate Until Verified and Workflow Score to Target guided the comparison and review.
+
+Run `node tools/v35/shots.mjs 6-life after` for the four fixed cameras and two motion clips. The close views in the stage report examine the sloped bamboo rim and the six-point leaf contact. The first trial of the swallow’s approach crossed the hillside. The corrected path was sampled on the two terrain resolutions before handoff.

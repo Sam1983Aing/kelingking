@@ -3339,3 +3339,9 @@ The handoff records visual approval before the two-hour, six-round minimum. A si
 ## V35 stage 5 · Trail rails and bare ground
 
 Sam approved the bamboo rails and continuous gravel ridge after about 54 minutes on December 10. Five rounds replaced the upper timber with fitted culms, developed the rind and cut ends, weathered the cut bank, seated grit in the steps and grew roots and tufts outside the walking corridor. Two evening lenses recorded zero underlying ground pixels in the foreground gravel after the walking height was corrected. The fifth round retained the approved bamboo and walking surface. The [stage report](../v35/5-trail/REPORT.md) records all five rounds, final blind results and repeated frame times.
+
+## V35 stage 6 · Birds and butterflies
+
+Sam approved the wildlife at 23:29 Toronto after about 44 minutes. Five rounds placed three white-bellied sea eagles along the cliff, a Pacific swallow on a bamboo rim, and two common grass yellows on the trail. Flight is repeatable at a fixed scene time. The swallow responds to an approaching visitor. Both butterflies follow the wind on their own leaf. The reduced-motion check held all six animals still at five sampled times.
+
+The first return flight crossed the hillside. The revised approach clears the terrain at both supported resolutions. The [stage report](../v35/6-life/REPORT.md) distinguishes Sam’s early approval from the measured scores and performance. The original frames, close views and two approved films are there too.
