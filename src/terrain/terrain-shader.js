@@ -115,6 +115,60 @@ vec3 tnd(vec2 p) {
   float k1 = b - a, k2 = c - a, k4 = a - b - c + d;
   return vec3(a + k1 * u.x + k2 * u.y + k4 * u.x * u.y, du * vec2(k1 + k4 * u.y, k2 + k4 * u.x));
 }
+// The grid anchors each deposit in map metres. At its centre, measure the
+// average bearing of the beach over eight metres of the real shore field.
+// A change in the heightmap resolution cannot translate the centre.
+const vec2 rippleAlong = vec2(0.28, 0.96);
+const vec2 rippleAcross = vec2(0.96, -0.28);
+float rippleShoreShear(vec2 center) {
+  vec2 uv = (rippleAlong * center.x + rippleAcross * center.y - uExtent.xy) / uExtent.z;
+  vec2 offset = rippleAlong * (4.0 / uExtent.z);
+  float inland = (textureLod(uData, uv - offset, 0.0).g - textureLod(uData, uv + offset, 0.0).g) / 8.0;
+  inland = clamp(inland, -0.63, 0.63);
+  return inland * inversesqrt(1.0 - inland * inland);
+}
+
+// A finite, smoothly tapered packet of ripples in metres. Ridges end,
+// curve and change spacing within a single deposit.
+// Returns height and its two derivatives in these coordinates.
+vec3 sandRipplePacket(vec2 p, vec2 screenX, vec2 screenY, vec2 origin) {
+  const vec2 cell = vec2(3.85, 1.43);
+  vec2 grid = (p + origin) / cell;
+  vec2 id = floor(grid);
+  vec2 seed = vec2(th12(id + origin), th12(id - origin + 6.7));
+  vec2 center = 0.50 + 0.12 * (seed - 0.5);
+  vec2 a = (fract(grid) - center) * cell;
+  vec2 radii = cell * mix(vec2(0.29, 0.32), vec2(0.425, 0.42), seed.yx);
+  vec2 n = a / radii;
+  float window = 1.0 - dot(n, n);
+  if (window <= 0.0) return vec3(0.0);
+  float envelope = window * window;
+  vec2 dEnvelope = -4.0 * window * n / radii;
+
+  float k = 6.2831853 / mix(0.145, 0.245, seed.x);
+  float shear = rippleShoreShear((id + center) * cell - origin) + mix(-0.19, 0.19, seed.y);
+  float curve = mix(-0.081, 0.081, th12(id + 19.8));
+  float sweep = a.y + shear * a.x + curve * a.x * a.x;
+  float chirp = 0.25 * (seed.x - 0.5);
+  float phase = k * sweep * (1.0 + chirp * sweep) + 6.2831853 * seed.y;
+  vec2 phaseGrad = k * (1.0 + 2.0 * chirp * sweep) * vec2(shear + 2.0 * curve * a.x, 1.0);
+  float phaseWidth = abs(dot(phaseGrad, screenX)) + abs(dot(phaseGrad, screenY));
+  float fundamental = exp(-0.30 * phaseWidth * phaseWidth);
+  float harmonic = 0.12 * fundamental * fundamental * fundamental;
+  float shape = sin(phase) + harmonic * sin(2.0 * phase + 0.7);
+  float tangent = cos(phase) + 2.0 * harmonic * cos(2.0 * phase + 0.7);
+  float height = mix(0.0048, 0.0092, seed.y) * fundamental;
+  return height * vec3(envelope * shape, dEnvelope * shape + envelope * tangent * phaseGrad);
+}
+
+// Wind scours a hollow and accumulates the removed material a short distance
+// downwind. The paired profiles give each scoop a lee lip on just one side.
+vec3 sandScoop(vec2 at) {
+  vec3 v = tnd(at);
+  float z = clamp((v.x - 0.31) / 0.47, 0.0, 1.0);
+  return vec3(z * z * (3.0 - 2.0 * z), (6.0 / 0.47) * z * (1.0 - z) * v.yz);
+}
+
 vec4 tData(vec2 g) {
   vec2 uv = (g - uExtent.xy) / uExtent.z;
   vec4 d = texture2D(uData, clamp(uv, 0.0, 1.0));
@@ -849,46 +903,76 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     reliefW = 0.0;
 #endif
     if (reliefW > 0.0) {
-      // Deposited sand has interleaved hummocks and hollows, not uniformly round
-      // noise bumps. The elongated field sits above the existing geometric drifts.
+      // Metre-scale loose deposits are soft on the upper beach. Their
+      // physical relief already comes from the shared floor heightfield.
+      // The scan and these shallow hollows add the scale below that mesh.
       mat2 wind = mat2(0.83, -0.56, 0.56, 0.83);
       vec2 q = wind * g;
       vec3 l1 = tnd(q * vec2(0.65, 1.1) + vec2(2.1, 9.7));
       vec3 drift = tnd(q * vec2(0.23, 0.37) + vec2(7.3, 3.1));
-      float lumpA = mix(1.0, 0.18, firm) * mix(0.75, 1.0, trample);
-      vec2 slope = transpose(wind) * (l1.yz * vec2(0.65, 1.1)) * (0.10 * lumpA);
-      slope += transpose(wind) * (drift.yz * vec2(0.23, 0.37)) * (0.16 * lumpA);
-      float lumpH = ((l1.x - 0.5) * 0.10 + (drift.x - 0.5) * 0.16) * lumpA;
-      // Fine broken ridges: about 31 cm apart, centimetres high, interrupted by
-      // smoother deposits. The warp has analytic slopes, including its curved crests.
-      float rippleW = (1.0 - firm) * (1.0 - 0.55 * trample)
-                    * smoothstep(0.34, 0.68, drift.x);
-      float bend = q.x * 1.05 + drift.x * 4.0;
-      float phase = q.y * 20.0 + (drift.x - 0.5) * 4.5 + 1.4 * sin(bend);
-      vec2 phaseSlope = vec2(0.0, 20.0) + drift.yz * vec2(0.23, 0.37) * 4.5
-                     + 1.4 * cos(bend) * (vec2(1.05, 0.0) + drift.yz * vec2(0.23, 0.37) * 4.0);
-      // Filter the phase from explicit world derivatives (valid inside this branch).
-      vec2 phaseWorld = transpose(wind) * phaseSlope;
-      float phaseFoot = abs(dot(phaseWorld, vec2(triDx.x, -triDx.z)))
-                      + abs(dot(phaseWorld, vec2(triDy.x, -triDy.z)));
-      float rippleKeep = exp(-0.65 * phaseFoot * phaseFoot);
-      float rippleH = sin(phase) + 0.22 * pow(rippleKeep, 3.0) * sin(phase * 2.0);
-      float rippleSlope = cos(phase) + 0.44 * pow(rippleKeep, 3.0) * cos(phase * 2.0);
-      float rippleA = 0.018 * rippleW * rippleKeep;
-      slope += phaseWorld * (rippleA * rippleSlope);
-      lumpH += rippleH * rippleA;
-      sd.color *= 1.0 + (drift.x - 0.5) * 0.18 * (1.0 - firm);
-      // Occluded grain between ridges remains readable under the nearly overhead sun.
-      // The shade follows the same height profile; quieter deposits stay unmarked.
-      float trough = 0.5 - 0.5 * sin(phase);
-      sd.ao *= 1.0 - rippleW * rippleKeep * 0.20 * trough;
-      sd.color *= 1.0 - rippleW * rippleKeep * 0.16 * trough;
+      float loose = (1.0 - 0.85 * firm) * (1.0 - 0.36 * trample);
+      float hollow = max(0.0, 0.68 - l1.x);
+      float lumpH = loose * ((drift.x - 0.5) * 0.075 - 0.103 * hollow * hollow);
+      vec2 slope = loose * transpose(wind) * (l1.yz * vec2(0.65, 1.1) * (0.206 * hollow)
+                                     + drift.yz * vec2(0.23, 0.37) * 0.075);
+      vec2 mapX = vec2(triDx.x, -triDx.z);
+      vec2 mapY = vec2(triDy.x, -triDy.z);
+      mat2 bedFrame = mat2(rippleAlong.x, rippleAcross.x, rippleAlong.y, rippleAcross.y);
+      vec2 bed = bedFrame * g;
+      vec2 bedX = bedFrame * mapX;
+      vec2 bedY = bedFrame * mapY;
+      vec3 waves = sandRipplePacket(bed, bedX, bedY, vec2(18.19, 31.73))
+                 + sandRipplePacket(bed, bedX, bedY, vec2(71.36, 52.40)) * 0.64;
+      float exposed = smoothstep(-0.08, 0.42, h) * (1.0 - smoothstep(2.3, 3.2, h));
+      float packetW = exposed * (0.43 + 0.57 * firm) * (1.0 - 0.39 * trample);
+      slope += packetW * (waves.y * rippleAlong + waves.z * rippleAcross);
+      lumpH += packetW * waves.x;
+      sd.color *= 1.0 + (drift.x - 0.5) * 0.16 * (1.0 - firm);
+      // A slightly finer, darker fraction settles in a trough. Its colour
+      // follows deposition while the actual normal supplies directional light.
+      sd.color *= 1.0 - min(0.055, max(0.0, -waves.x) * packetW * 6.0);
+      // Loose hollows and displaced lips are tens of centimetres across.
+      // Warping both by the *same* coarse deposits keeps their mass paired.
+      float contourW = loose * (1.0 - smoothstep(0.07, 0.24, fp));
+      if (contourW > 0.001) {
+        const vec2 scales = vec2(1.8, 3.05);
+        const vec2 warpA = vec2(0.93, -0.71);
+        const vec2 warpB = vec2(-0.68, 0.55);
+        vec2 grainBed = q * scales + warpA * l1.x + warpB * drift.x;
+        vec3 hollowCut = sandScoop(grainBed + vec2(3.71, 8.19));
+        vec3 leeFill = sandScoop(grainBed + vec2(3.30, 8.04));
+        float mass = 0.81 * leeFill.x - hollowCut.x;
+        vec2 dMass = 0.81 * leeFill.yz - hollowCut.yz;
+        vec2 dQ = dMass * scales
+                + dot(dMass, warpA) * l1.yz * vec2(0.65, 1.1)
+                + dot(dMass, warpB) * drift.yz * vec2(0.23, 0.37);
+        float cutDepth = contourW * 0.055;
+        slope += cutDepth * (transpose(wind) * dQ);
+        lumpH += cutDepth * mass;
+        float cavity = max(0.0, -mass);
+        // The sheltered pocket sees less sky. Its radius is about 14 cm.
+        // Integrating cosine-weighted sky above the lip gives r²/(r²+h²).
+        float wall = cutDepth * cavity / 0.14;
+        sd.ao /= 1.0 + wall * wall;
+
+        // Lighter carbonate is blown onto the lip. Coarser red-brown shell
+        // grit and dense mineral grains concentrate on the deflated floor.
+        // The dark grains follow the resolved scan, while unresolved grains
+        // average to the same areal fraction in the middle distance.
+        float scanGrain = luma(sd.color) / max(0.001, luma(uSandAlb));
+        float resolved = 1.0 - smoothstep(0.007, 0.03, fp);
+        float coarseGrain = 1.0 - smoothstep(0.65, 1.13, scanGrain);
+        float shelter = smoothstep(-0.09, 0.72, -mass);
+        float gritShare = contourW * shelter * (0.095 + 0.32 * mix(0.29, coarseGrain, resolved));
+        sd.color = mix(sd.color, uSandAlb * vec3(0.29, 0.16, 0.115), gritShare);
+        sd.rough = mix(sd.rough, 0.86, gritShare);
+      }
       // Small irregular clods and pores interrupt the ripple crests. They fade
       // before becoming subpixel speckles; millimetre grain comes from the scans.
       float microW = (1.0 - smoothstep(0.035, 0.10, fp)) * (1.0 - firm);
       vec3 grains = tnd(q * vec2(2.7, 4.6) + vec2(3.8, 7.1));
-      slope += transpose(wind) * (grains.yz * vec2(2.7, 4.6)) * (0.040 * microW);
-      lumpH += (grains.x - 0.5) * 0.018 * microW;
+      slope += transpose(wind) * (grains.yz * vec2(2.7, 4.6)) * (0.012 * microW);
+      lumpH += (grains.x - 0.5) * 0.012 * microW;
       sd.color *= 1.0 + (grains.x - 0.5) * 0.20 * microW;
       sd.ao *= 1.0 - 0.17 * (1.0 - grains.x) * microW;
       // Irregular centimetre hollows survive in the middle-distance material as
@@ -923,7 +1007,7 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
         tr = beachPrints(g);
         cav = tr.z * printW;
       }
-      slope *= reliefW * 2.0;
+      slope *= reliefW;
       sd.dn += vec3(-slope.x, 0.0, slope.y) + vec3(tr.x, 0.0, tr.y) * printW * reliefW;
       // In a print the sand is disturbed, a touch darker and duller, and the pit sees less sky;
       // the pushed-up rims are fresh dry grains, a touch lighter.
