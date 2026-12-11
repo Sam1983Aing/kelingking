@@ -13,6 +13,8 @@ import { SUN_SHADOW_GLSL } from '../terrain/sun-shadow.js';
 import { TRAIL_SURFACES } from './surfaces.js';
 import { loadSurfaceTextures } from '../terrain/surface-textures.js';
 import { buildLashings } from './lashing.js';
+import { buildBankCover } from './bank-cover.js';
+import { trailBankWeights } from '../terrain/trail-bank.js';
 import { makeBambooSkin, BAMBOO_SURFACE } from './bamboo-surface.js';
 
 const srgbGain = (s) => s.target.map((t, i) => Math.pow(t, 2.2) / Math.pow(s.avg[i], 2.2));
@@ -31,16 +33,25 @@ varying vec3 vLocalN;     // and the normal in it
 varying vec3 vScale;      // the shape's size (m)
 varying mat3 vRot;        // its own axes in the world
 varying float vRand;
+#ifdef TR_BANK
+varying vec3 vBankTone;
+#endif
 varying float vFootCentre;
 varying float vWear;      // one weathering value per tread, shared by all its top vertices
 attribute vec4 aTrail;
 attribute float aRand;
 attribute float aWear;
+#ifdef TR_BANK
+attribute vec3 aBankTone;
+#endif
 ${AERIAL_VERT_PACKED}
 `;
 
 const VERT_BEGIN = /* glsl */ `
 vTrail = aTrail;
+#ifdef TR_BANK
+  vBankTone = aBankTone;
+#endif
 vFootCentre = aWear >= 2.0 ? (floor(aWear) - 34.0) / 64.0 : 0.0;
 vWear = aWear >= 2.0 ? fract(aWear) / 0.98 : aWear;
 vLocalN = normal;
@@ -116,6 +127,9 @@ varying vec3 vLocalN;
 varying vec3 vScale;
 varying mat3 vRot;
 varying float vRand;
+#ifdef TR_BANK
+varying vec3 vBankTone;
+#endif
 varying float vFootCentre;
 varying float vWear;
 #define T_CONCRETE 0
@@ -330,6 +344,9 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
 #endif
 #elif defined(TR_BAMBOO)
 ${BAMBOO_SURFACE}
+#elif defined(TR_BANK)
+  col = lin(vBankTone);
+  trRough = 0.93;
 #elif defined(TR_STONE)
   // (v10) Loose limestone: pale and dusty grey, pitted, each stone its own shade, stained with
   // soil where it sits in the ground.
@@ -404,6 +421,7 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
 
   function material(kind, extra = {}) {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: kind === 'dirt' || kind === 'concrete' ? THREE.DoubleSide : THREE.FrontSide });
+    if (kind === 'bank') m.side = THREE.DoubleSide;
     m.defines = { ['TR_' + kind.toUpperCase()]: 1, ...extra };
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, lightUniforms, gradeUniforms, uniforms);
@@ -433,7 +451,7 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
   }
 
   const mats = {
-    concrete: material('concrete'), dirt: material('dirt'), timber: material('wood'), log: material('wood', { LOG: 1 }),
+    bank: material('bank'), concrete: material('concrete'), dirt: material('dirt'), timber: material('wood'), log: material('wood', { LOG: 1 }),
     bamboo: material('bamboo'), bambooPost: material('bamboo', { BAMBOO_POST: 1 }), rope: material('rope'), stone: material('stone'),
   };
   const group = new THREE.Group();
@@ -472,12 +490,17 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
   // Unique joint geometry shares one vertex pool. The small nearby set alone supplies its
   // index range, avoiding hundreds of tiny draw calls or distant detailed cord vertices.
   let lashing = null, lashAt = null;
+  const bankSections = [];
   const LASH_FAR = 17, LASH_STEP = 1.5;
   function cullLashings(camera, force = false) {
     if (!lashing) return;
     const p = camera.position;
     if (!force && lashAt && p.distanceTo(lashAt) < LASH_STEP) return;
     lashAt = p.clone();
+    for (const section of bankSections) {
+      const sphere = section.geometry.boundingSphere;
+      section.visible = sphere.center.distanceTo(p) < 54 + sphere.radius;
+    }
     const dst = lashing.mesh.geometry.index;
     let n = 0;
     for (const j of lashing.joints) {
@@ -495,9 +518,10 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
     lashing.mesh.geometry.setDrawRange(0,n);
   }
 
-  function update(data) {
+  function update(data, hf) {
     lashing = null;
     lashAt = null;
+    bankSections.length = 0;
     for (const c of [...group.children]) { group.remove(c); c.geometry !== unitBox && c.geometry !== unitCyl && c.geometry !== unitCylFine && c.geometry !== unitCylRail && c.geometry !== unitStone && c.geometry.dispose(); }
     if (!data) return;
     for (const k of ['concrete', 'dirt']) {
@@ -547,6 +571,21 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
       const m = new THREE.Mesh(g,mats.rope);
       m.name='trail-lashings'; m.frustumCulled=false; group.add(m);
       lashing={ mesh:m, index:d.index, coarse:d.coarse, joints:d.joints };
+    }
+    if (hf?.trail?.mask) {
+      const cover = buildBankCover(hf, trailBankWeights(hf));
+      group.userData.bankCover = cover.counts;
+      for (const section of cover.groups) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(section.position, 3));
+        g.setAttribute('aBankTone', new THREE.Float32BufferAttribute(section.color, 3));
+        g.computeVertexNormals();
+        g.computeBoundingSphere();
+        const m = new THREE.Mesh(g, mats.bank);
+        m.name = 'trail-bank-cover';
+        bankSections.push(m);
+        group.add(m);
+      }
     }
     // Where the sections change, for the dirt's colour (metres along).
     uniforms.uSections.value.set(...data.sectionEnds);

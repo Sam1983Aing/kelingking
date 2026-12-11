@@ -348,7 +348,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     terrain.setData(tex, hf.extent, layout.beach.top);
     if (params.has('lab')) hf.plants = labPlants(hf);
     plants?.setInstances(hf.plants);
-    trail.update(hf.trail);
+    trail.update(hf.trail, hf);
     shadowDirty = true;
     loadedFrames = 0;
     emit('terrain', hf);
