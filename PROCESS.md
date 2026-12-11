@@ -3317,3 +3317,9 @@ Sam approved round 9 after about 2 hours 3 minutes of water work on December 10,
 The MengTo water skill at `05c9baf` supplied the sun glitter, horizon-safe reflections, thin-crest transmission and cellular foam. Crossed wind ripples break up the sunset path. Spent foam drifts off the rocks, the shallow sheet reflects the cliff, and spray clears the skyline at the lip. Its motion and eight-second breaker timing are repeatable. All 33 samples of the original breaker solver matched V34. All nine water captures and the clip reported zero console errors. The separate hero gallery emitted texture-unit warnings on the capture GPU.
 
 The [stage report](../v35/1-water/REPORT.md) has the paired captures, timings and remaining issues. The clearest residuals are the straight wet edge in the beach view and block-shaped foam in the close-up.
+
+## V35 stage 2 · Cliff rock and cliff foot
+
+Sam approved round 9 (scene commit `8ba41b1`) after about 1 h 47 min. The work began with a pale limestone matrix at measured scan scale, then introduced actual joint faces and undercuts. Sand banks, supported slabs and small rockfall fragments break the lower contact. Shadows come from the cliff and loose-rock triangles. A first bank buried the stones, and the first distal chips appeared to float until their shadows were fitted to the rockfall. Both failures are preserved in the stage evidence.
+
+The final blind judge identified coastal limestone in every view and preferred round 9 to V34 in all eight comparisons. Scores ranged from 4.5 to 6.5. The sharp triangular edge at the southern foot and the uniform dark band around the islet remain visible. Both protected silhouette images match V34 pixel for pixel. The eleven water and route inputs match, and the eight approved stills have zero console errors. The [stage report](../v35/2-cliff/REPORT.md) gives the round-by-round times, comparisons and performance measurements.
