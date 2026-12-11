@@ -3351,3 +3351,10 @@ The first return flight crossed the hillside. The revised approach clears the te
 Sam approved the fourth walking preview at about 23:54 Toronto on December 10. Scrolling uphill turns the camera in roughly one second. The climb follows the stair center around the switchbacks. On the steep bend at 40 m, the old camera passed over the bank 51 cm from the centerline. The approved camera is 7 mm from center at that same stop. Its gaze follows the nearer treads around the inner rail.
 
 The final comparison includes both the original V34 and the Stage 6 handoff. The original has the earlier materials. All three downhill JPEGs match the approved starting scene byte for byte. The [stage report](../v35/7-walk-back/REPORT.md) includes the time, rounds, independent scores, frame timings, input checks and an evening replay.
+
+## V35 stage 8 · Sound
+
+Sam approved take 6 at 01:21 Toronto on December 11, about 56 minutes after asking for it. Claude built this stage, not Codex. Everything is Web Audio made by the page, with no files. Each wave crash comes from that breaker column's own impact, read back from the GPU. The rush before each wave comes from the columns closing on their break. Wind and leaves follow the same gusts that bend the plants. Footsteps follow the metres walked: concrete, earth and log treads, then sand. The swallow and the eagles call when they fly. The sound is silent until Sam presses Sound, and it stays on or off for the next visit.
+
+Sam asked for quick takes instead of the stage clock and judge, so there is no timesheet. Two rounds of his notes shaped the result. First, the waves came down 25% and the footsteps were rebuilt. Next, the wave changed from hundreds of crackling bursts into one swelling surf voice. Take 6 averages -24.7 LUFS with peaks at -13.5 dB. It has no clicks and creates no AudioContext before a tap. With the sound off, it costs nothing per frame. The [stage report](../v35/8-sound/REPORT.md) lists the takes and what each one fixed.
+
