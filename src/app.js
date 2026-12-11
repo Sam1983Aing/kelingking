@@ -53,6 +53,7 @@ import { loadSurfaceTextures } from './terrain/surface-textures.js';
 import { createVegetation } from './veg/plants.js';
 import { SPECIES } from './veg/scatter.js';
 import { createTrail } from './trail/trail.js';
+import { createCoastalFlight } from './life/coastal-flight.js';
 import { decodeBake } from './terrain/bake-format.js';
 
 // Where the assets are (v11): next to the page, or, in the standalone build, on the CDN it sets
@@ -236,6 +237,11 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   let texturesReady = false;
   let plants = null, plantsReady = false;
   const hidden = new Set((params.get('hide') || '').split(','));
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const flight = createCoastalFlight();
+  flight.group.visible = !hidden.has('life');
+  scene.add(flight.group);
+
   createVegetation(renderer, { ...lightUniforms, ...grade.uniforms }, { detailScale: +(params.get('vegDetail') ?? 1), hideParts: (params.get('vegHide') || '').split(',').filter(Boolean) })
     .then((p) => {
       plants = p;
@@ -349,6 +355,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     if (params.has('lab')) hf.plants = labPlants(hf);
     plants?.setInstances(hf.plants);
     trail.update(hf.trail, hf);
+    flight.setTerrain(hf);
     shadowDirty = true;
     loadedFrames = 0;
     emit('terrain', hf);
@@ -426,6 +433,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   function renderFrame() {
     // The plants near the camera are picked for where it is now (near.js).
     if (plants) plants.update(hf?.extent, camera, simTime);
+    if (flight.group.visible && hf) flight.update(simTime, motionPreference.matches);
     trail.cullLashings(camera);
     strandline.cull(camera, renderer.domElement.height);
     atmosphere.update(camera);
@@ -466,6 +474,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     THREE, params, state, layout, renderer, scene, camera, terrain, farLand, water, trail, sky, skyDome, atmosphere, grade, clouds, sunShadow,
     timeCtl, governor, hidden, on, groundAt, setPose, setSize, renderFrame, frame, advance, placeSun, relight, regenerate,
     regenerateSoon, terrainCloudShadows,
+    flight,
     get plants() { return plants; },
     get hf() { return hf; },
     get simTime() { return simTime; },
