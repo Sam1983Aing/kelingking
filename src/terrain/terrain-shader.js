@@ -738,24 +738,41 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     // drains to dark wet sand that dries out over a minute or so. Above the highest recent
     // swash it is damp for a while (the big waves of a set wet it) and then dry, with a
     // ragged line between.
-    float hs = h + (n1 - 0.5) * 0.35;
-    float top = uRunup * (1.3 + 0.25 * (n2 - 0.5));   // how high the big waves wet it
-    float firm = 1.0 - smoothstep(top - 0.2, top + 0.4, hs);
+    // Drainage is slower in fine carbonate deposits and faster on coarse shell sand.
+    // The mapped edge, film thickness and drying age come from the actual running sheets.
+    float fines = 0.64 * tn(g * 0.092 + vec2(7.1, 4.2)) + 0.36 * tn(g * 0.43 - 5.8);
+    float hs = h + (n1 - 0.5) * 0.15;
+    float top = uRunup * (1.20 + 0.24 * (n2 - 0.5));
+    float firm = 1.0 - smoothstep(top - 0.16, top + 0.43, hs);
     float wetS = 0.0;
 #ifdef SKIP_SWASH
     if (false) {
 #else
-    if (h < uRunup * 1.6 + 0.3 && h > SW_RUNDOWN - 0.15 && sandZone > 0.0) {
+    if (h < uRunup * 1.85 + 0.4 && h > SW_RUNDOWN - 0.15 && sandZone > 0.0) {
 #endif
-      vec4 sm = swashMap(g);   // (swash-map.js)
-      float covered = smoothstep(0.0, 0.004, sm.x);
-      float dry = max(-sm.z, 0.0);
-      float soaked = exp(-dry / 30.0);
-      float damp = 0.55 * (1.0 - smoothstep(top - 0.15, top + 0.05, h + (tn(g * 0.6 + 3.0) - 0.5) * 0.09 + (tn(g * 2.3) - 0.5) * 0.04));
-      // Low on the beach the sand is below the water table where it meets the sea: always wet.
-      float table = 1.0 - smoothstep(0.1, 0.45, h);
-      wetS = max(max(covered, table), max(soaked * 0.95, damp));
-      tGloss = exp(-dry / 2.2) * (1.0 - covered);
+      vec4 sheet = swashMap(g);
+      float age = max(0.0, -sheet.z);
+      float covered = smoothstep(-0.002, 0.004, sheet.x);
+      float memory = (1.0 - smoothstep(46.0, 60.0, age)) * exp(-age / mix(19.0, 43.0, fines));
+      vec2 downhill = vec2(N.x, -N.z);
+      downhill /= max(0.055, length(downhill));
+      vec4 below = swashMap(g + downhill * mix(0.38, 1.4, fines));
+      float belowAge = max(-below.z, 0.0);
+      float fringe = (1.0 - smoothstep(36.0, 60.0, belowAge)) * exp(-belowAge / 32.0);
+      // A bigger set can leave a damp trace above this sheet. Read the reach of
+      // completed waves from the same runup model, sampled at still-water height.
+      // Fixed variations in capillary rise feather the upper edge of the deposit.
+      float priorReach = swashAt(g, 0.0, uTime - uPeriod, uPeriod, 3).reach;
+      float sorting = fines - 0.5;
+      float upper = max(0.3, priorReach) + 0.075 + sorting * 0.23;
+      float oldDamp = 1.0 - smoothstep(upper - 0.15, upper + 0.17, h);
+      float table = 1.0 - smoothstep(0.08, 0.58, h);
+      wetS = max(max(covered, table), max(memory, max(0.55 * fringe, 0.64 * oldDamp)));
+      float pores = tn(g * 3.1 + vec2(11.2, 1.6));
+      float drains = mix(0.9, 4.8, clamp(0.7 * fines + 0.3 * pores, 0.0, 1.0));
+      float surfaceWater = exp(-age / drains) * smoothstep(0.12, 0.78, memory);
+      float poreBreak = mix(0.42, 1.0, smoothstep(-0.06, 0.17, fines - 0.44 + (pores - 0.5) * 0.76));
+      tGloss = (1.0 - covered) * surfaceWater * poreBreak;
     } else if (h < 0.0) wetS = 1.0;
     // (Single octaves of noise here: the sand covers most of the frame on the beach, and at
     // these scales the eye cannot tell them from fbm.)
@@ -966,8 +983,11 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     }
     // Wet sand: water in the pores, darker and a little more saturated.
     tWet = wetS * sand;
-    sd.color *= mix(vec3(1.0), uWetTint, wetS);
-    sd.rough = mix(sd.rough, 0.45, wetS);
+    // Pore water suppresses diffuse scattering before a continuous reflective skin forms.
+    vec3 wetTransmission = uWetTint * vec3(0.79, 0.77, 0.73);
+    sd.color *= mix(vec3(1.0), wetTransmission, wetS);
+    sd.rough = mix(sd.rough, mix(0.54, 0.27, tGloss), wetS);
+    sd.dn *= 1.0 - wetS * (0.25 + 0.48 * tGloss);
     mixSurf(s, sd, sand);
   }
 
