@@ -13,6 +13,7 @@ import { SUN_SHADOW_GLSL } from '../terrain/sun-shadow.js';
 import { TRAIL_SURFACES } from './surfaces.js';
 import { loadSurfaceTextures } from '../terrain/surface-textures.js';
 import { buildLashings } from './lashing.js';
+import { makeBambooSkin, BAMBOO_SURFACE } from './bamboo-surface.js';
 
 const srgbGain = (s) => s.target.map((t, i) => Math.pow(t, 2.2) / Math.pow(s.avg[i], 2.2));
 
@@ -99,6 +100,9 @@ precision highp sampler2DArray;
 uniform sampler2DArray uTrColor;
 uniform sampler2DArray uTrNormal;
 uniform sampler2DArray uTrMask;
+#ifdef TR_BAMBOO
+uniform sampler2D uBambooSkin;
+#endif
 uniform vec3 uTrGain[${TRAIL_SURFACES.length}];
 uniform float uTrTile[${TRAIL_SURFACES.length}];
 uniform float uTrScans;      // 1 once the scans are in
@@ -316,26 +320,7 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
   col *= mix(0.6, 1.15, vRand) * mix(1.0, 0.62, smoothstep(96.0, 104.0, vWorldPos.y));
 #endif
 #elif defined(TR_BAMBOO)
-  // Bamboo poles: straw to grey-green, glossy between the nodes, a ring every 25 to 40 cm.
-  // (v13: the rings stand up, dark, with the pole a shade paler above each; fine fibres run along it,
-  // and here and there a split.)
-  float along = vLocal.y + vRand * 3.0;
-  float seg = 0.25 + 0.15 * vRand;
-  float ang = atan(vLocal.x, vLocal.z);
-  float sd = (fract(along / seg) - 0.5) * seg;                       // metres to the ring, signed
-  float node = 1.0 - smoothstep(0.003, 0.016, abs(sd));
-  float streak = tn(vec2(along * 3.0, ang * 6.0));
-  float fib = tn(vec2(along * 1.6, ang * 11.0)) * 0.6 + tn(vec2(along * 5.0 + 3.0, ang * 27.0)) * 0.4;
-  // Most poles are sun-greyed tan. A few retain warmer bamboo colour, without reading yellow.
-  vec3 fresh = lin(vec3(0.59, 0.50, 0.34)), old = lin(vec3(0.46, 0.43, 0.36));
-  col = mix(fresh, old, smoothstep(0.15, 0.45, vRand)) * (0.78 + 0.28 * streak) * (0.86 + 0.28 * fib);
-  col *= mix(vec3(1.0), vec3(0.7, 0.68, 0.62), smoothstep(0.55, 0.8, tn(vec2(along * 1.7, vRand * 30.0))) * 0.6);   // grime
-  col *= 1.0 - 0.29 * node;
-  col *= mix(1.0, 1.08, smoothstep(0.0, 0.05, sd) * (1.0 - smoothstep(0.05, 0.13, sd)));
-  float split = smoothstep(0.9, 0.96, tn(vec2(along * 0.8 + 5.0, ang * 2.5 + vRand * 40.0)));
-  col *= 1.0 - 0.45 * split * smoothstep(0.35, 0.0, abs(fract(along * 0.5) - 0.5));
-  trNormal = normalize(N + vRot * vec3(0.0, sign(sd) * node * 0.5 * smoothstep(0.0, 0.004, abs(sd)) + (fib - 0.5) * 0.0, 0.0));
-  trRough = mix(0.72, 0.87, vRand) + 0.08 * node;
+${BAMBOO_SURFACE}
 #elif defined(TR_STONE)
   // (v10) Loose limestone: pale and dusty grey, pitted, each stone its own shade, stained with
   // soil where it sits in the ground.
@@ -400,6 +385,7 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
     uTrGain: { value: TRAIL_SURFACES.map((s) => new THREE.Vector3(...srgbGain(s))) },
     uTrTile: { value: TRAIL_SURFACES.map((s) => s.tile) },
     uTrScans: { value: 0 },
+    uBambooSkin: { value: makeBambooSkin() },
   };
   // The scans (surfaces.js), a small texture array of their own.
   const ready = loadSurfaceTextures(globalThis.__klAssets?.textures ?? 'assets/textures/', TRAIL_SURFACES, 2048).then((t) => {
