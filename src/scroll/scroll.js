@@ -22,6 +22,7 @@ import { gsap } from 'gsap';
 import { SplitText } from 'gsap/SplitText.js';
 import Lenis from 'lenis';
 import { createApp } from '../app.js';
+import { createWalkFacing } from './walk-facing.js';
 import { buildPanel } from '../debug.js';
 import { SHOTS } from '../shots.js';
 import { ORIGIN } from '../terrain/geo.js';
@@ -181,13 +182,14 @@ export function startScroll({ params }) {
   });
 
   const cam = { screens: 0, tau: 0, pose: null };
+  const faceTravel = createWalkFacing();
   function placeCamera(dt, snap = false) {
     const target = scrollY() / unit;
     cam.screens = (snap || reduced) ? target : cam.screens + (target - cam.screens) * (1 - Math.exp(-FOLLOW * dt));
     if (Math.abs(target - cam.screens) < 1e-4) cam.screens = target;
     cam.tau = pace.tauAt(cam.screens);
     if (!descent) return;
-    const p = (cam.pose = descent.poseAt(cam.tau));
+    const p = (cam.pose = faceTravel(descent.poseAt(cam.tau), descent, cam.tau, dt, reduced, snap && dt === 0));
     if (look.pinned && cam.tau >= 4) {
       look.yaw = angleDelta(look.heading - p.yaw);
       look.pitch = look.elevation - p.pitch;
@@ -470,13 +472,13 @@ export function startScroll({ params }) {
 
   const statusEl = $('#status');
   let frames = 0, fpsT = 0, fps = 0;
-  function tick(dt) {
+  function tick(dt, snap = false) {
     if (!started) {
       updateLoader(dt);
       if (done.has('warm') && shown > 0.995) begin();
       return;
     }
-    placeCamera(dt);
+    placeCamera(dt, snap);
     updateWords();
     updateFrame();
     app.frame(dt);
@@ -503,7 +505,7 @@ export function startScroll({ params }) {
         scrollTo(0, screens * unit);
         if (snap) cam.screens = screens;
         gsap.updateRoot(vt);
-        tick(dt);
+        tick(dt, snap);
         return cam.tau;
       },
       pace, get descent() { return descent; }, cam, look, resetLook, pinLook, chooseLighting,

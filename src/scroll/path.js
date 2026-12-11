@@ -304,12 +304,21 @@ export function buildDescent({ walk, groundAt, shots, eye = 1.6, view = { aspect
     return { ...p, yaw: a[1] + wrap(b[1] - a[1]) * u,
       pitch: a[2] + (b[2] - a[2]) * u, fov: a[3] + (b[3] - a[3]) * u };
   }
+  // On the climb, look toward the next stretch of the same walking line.
+  function uphillLook(w) {
+    const from = walkPose(Math.min(W.end, Math.max(1, w))).pos;
+    const ahead = walkPose(Math.max(0, w - 3.5)).pos;
+    const east = ahead[0] - from[0], north = ahead[1] - from[1];
+    const distance = Math.hypot(east, north);
+    const grade = Math.atan2(ahead[2] - from[2], distance) / R;
+    return { yaw: Math.atan2(east, north) / R, pitch: Math.max(-24, Math.min(29, grade * .6 - 6)) };
+  }
   // tau for a distance walked (the inverse of wAt).
   function tauAtW(w) {
     for (let k = 0; k < 4; k++) if (w <= bounds[k + 1]) return 1 + k + (costAt(w) - cBounds[k]) / (cBounds[k + 1] - cBounds[k]);
     return 5;
   }
-  return { poseAt, wAt, tauAtW, W, total: W.end, stairsTau: tauAtW(W.stairs), startHeight: D0 };
+  return { poseAt, uphillLook, wAt, tauAtW, W, total: W.end, stairsTau: tauAtW(W.stairs), startHeight: D0 };
 }
 
 // The greatest height (up to `most`) from which a picture straight down, turned to START_YAW,
