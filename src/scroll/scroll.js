@@ -46,6 +46,7 @@ import Lenis from 'lenis';
 import { createApp, ASSETS } from '../app.js';
 import { createDrop } from './drop.js';
 import { createPalm } from './palm.js';
+import { createWalkFacing } from './walk-facing.js';
 import { buildPanel } from '../debug.js';
 import { SHOTS } from '../shots.js';
 import { ORIGIN } from '../terrain/geo.js';
@@ -465,6 +466,7 @@ export function startScroll({ params }) {
     if (Math.abs(to - target) * unit > 1) { if (lenis) lenis.scrollTo(to * unit, { immediate: true, force: true }); else scrollTo(0, to * unit); }
     return to;
   }
+  const faceTravel = createWalkFacing();
   function placeCamera(dt, snap = false) {
     if (!(unit > 0)) return;
     const target = held(scrollY() / unit);
@@ -480,7 +482,8 @@ export function startScroll({ params }) {
     cam.out = outLen ? clamp01((cam.y - yOut) / outLen) : 0;
     [cam.card, cam.up] = cardAt(cam.y, cam.out);
     if (!descent) return;
-    let p = descent.poseAt(cam.tau);
+    // (v35 stage 7: walking back up, the eye faces up the path.)
+    let p = faceTravel(descent.poseAt(cam.tau), descent, cam.tau, dt, reduced, snap && dt === 0);
     // At the water's edge the head turns to the boat.
     if (app.boat && !BARE) {
       const w = smooth(BOAT_PAN[0], BOAT_PAN[1], cam.tau);
@@ -990,7 +993,7 @@ export function startScroll({ params }) {
 
   const statusEl = $('#status');
   let frames = 0, fpsT = 0, fps = 0;
-  function tick(dt) {
+  function tick(dt, snap = false) {
     if (!started) {
       updateLoader(dt);
       palm?.tick(dt, cam);
@@ -998,7 +1001,7 @@ export function startScroll({ params }) {
       return;
     }
     if (falling) fallStep(dt);
-    placeCamera(dt);
+    placeCamera(dt, snap);
     updateStory();
     updateWords();
     updateFrame();
@@ -1033,7 +1036,7 @@ export function startScroll({ params }) {
         scrollTo(0, screens * unit);
         if (snap) cam.y = screens;
         gsap.updateRoot(vt);
-        tick(dt);
+        tick(dt, snap);
         return cam.tau;
       },
     };
