@@ -10,11 +10,35 @@ const lanes = [
 ];
 const tau = 2*Math.PI;
 
-function positionAt(lane,t,p) {
-  const a=(t-17)*tau/lane.period+lane.phase;
+function positionAtAngle(lane,a,p) {
   const east=lane.east+lane.rx*Math.cos(a)+3.3*Math.cos(2*a+.37);
   const north=lane.north+lane.rn*Math.sin(a)+2.4*Math.sin(2*a+.77);
   return p.set(east,lane.height+3.6*Math.sin(a+.33)+1.1*Math.sin(2*a+.2),-north);
+}
+
+// A table of distances around each lap keeps the wings travelling through the air at
+// a steady speed even where the oval tightens. The small wind term changes groundspeed.
+function flightTrack(lane) {
+  const n=256, distances=new Float64Array(n+1);
+  const prev=new THREE.Vector3(),next=new THREE.Vector3();
+  positionAtAngle(lane,lane.phase,prev);
+  for(let i=1;i<=n;i++) {
+    positionAtAngle(lane,lane.phase+tau*i/n,next);
+    distances[i]=distances[i-1]+prev.distanceTo(next);
+    prev.copy(next);
+  }
+  return function sampleTime(t,result) {
+    const clock=(t-17)/lane.period;
+    const progress=clock+.012*Math.sin(tau*clock);
+    const distance=(progress-Math.floor(progress))*distances[n];
+    let lo=0,hi=n;
+    while(hi-lo>1) {
+      const m=(lo+hi)>>1;
+      if(distances[m]>distance)hi=m;else lo=m;
+    }
+    const u=(distance-distances[lo])/(distances[hi]-distances[lo]);
+    return positionAtAngle(lane,lane.phase+tau*(lo+u)/n,result);
+  };
 }
 
 // In reduced motion use upward faces of the actual rendered rock mesh. Choose the
@@ -51,7 +75,7 @@ export function createCoastalFlight() {
     rig.group.scale.setScalar([1,.93,.91][i]);
     rig.group.rotation.order='YXZ';
     group.add(rig.group);
-    return {lane,rig,site:null};
+    return {lane,rig,track:flightTrack(lane),site:null};
   });
   const before=new THREE.Vector3(),after=new THREE.Vector3(),v=new THREE.Vector3();
   const up=new THREE.Vector3(0,1,0);
@@ -74,14 +98,29 @@ export function createCoastalFlight() {
         continue;
       }
       root.visible=true;
-      positionAt(b.lane,t,root.position);
-      positionAt(b.lane,t-.03,before);
-      positionAt(b.lane,t+.03,after);
+      b.track(t,root.position);
+      b.track(t-.10,before);
+      b.track(t+.10,after);
+      // Curvature in the horizontal plane determines which wing falls inside a turn.
+      // Banking in proportion to velocity squared also makes a broad glide almost level.
+      const vx=(after.x-before.x)*5, vz=(after.z-before.z)*5;
+      const ax=(after.x-2*root.position.x+before.x)*100;
+      const az=(after.z-2*root.position.z+before.z)*100;
+      const speed=Math.hypot(vx,vz);
+      const lateral=(vz*ax-vx*az)/speed;
+      const roll=-Math.atan2(lateral,9.81);
       v.subVectors(after,before).normalize();
-      root.rotation.set(-Math.asin(v.y),Math.atan2(v.x,v.z),.06*Math.sin(t*.28+i),'YXZ');
-      const beat=Math.sin(t*tau*(2.12-.14*i)+i*1.7);
-      const pulse=Math.max(0,Math.sin(t*tau/(9+i*1.3)+i*2.2))**12;
-      b.rig.pose(.14+pulse*beat*.49,-.04+pulse*.16*Math.sin(t*tau*(2.12-.14*i)-.65+i*1.7));
+      const cycle=10.3+i*1.47;
+      const phase=THREE.MathUtils.euclideanModulo(t+i*4.1,cycle);
+      const burst=(1-THREE.MathUtils.smoothstep(phase,1.25,1.79))*THREE.MathUtils.smoothstep(phase,0,.30);
+      const angle=t*tau*(2.45-i*.12)+i*2.17;
+      const downstroke=Math.sin(angle+.16*Math.sin(angle));
+      const wrist=Math.sin(angle-.78);
+      const trim=.015*Math.sin(t*.91+i)+.023*burst*Math.cos(angle);
+      root.position.y+=.037*burst*Math.cos(angle-.43);
+      root.rotation.set(-Math.asin(v.y)+trim,Math.atan2(v.x,v.z),roll,'YXZ');
+      b.rig.pose(.18+.024*Math.cos(t*.7+i)+burst*.64*downstroke,
+        -.075+burst*.36*wrist,burst*(.055+.09*(1-wrist)),0,roll,trim+.018*Math.sin(t*.56+i));
     }
   }
   return {group,birds,update,setTerrain};

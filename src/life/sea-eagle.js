@@ -85,11 +85,14 @@ export function createSeaEagle(immature = false) {
   for(const s of [-1,1]){
     barrel(body,[[.263,.084,.002,.003],[.274,.085,.003,.006],[.280,.084,.002,.004]],'#39392e','#282921',10,s*.061);
   }
+  const tailSurface=plumage();
   for(let i=-5;i<=5;i++){
     const u=i/5;
-    feather(body,[.038*u,.009,-.21],[.126*u,.009-.012*Math.abs(u),-.485+.068*Math.abs(u)],.025,mantle,immature?'#917d68':ivory,.004);
+    feather(tailSurface,[.038*u,.009,0],[.126*u,.009-.012*Math.abs(u),-.275+.068*Math.abs(u)],.033,immature?mantle:ivory,immature?'#917d68':ivory,.004);
   }
-  group.add(body.mesh());
+  const tail=tailSurface.mesh();
+  tail.position.z=-.21;
+  group.add(body.mesh(),tail);
   const shoulders=[], wrists=[];
   for (const s of [-1,1]) {
     const arm=plumage(), hand=plumage();
@@ -113,7 +116,8 @@ export function createSeaEagle(immature = false) {
     shoulders.push(shoulder);
     wrists.push(wrist);
   }
-  function pose(lift, wristLift, sweep=0, fold=0) {
+  function pose(lift, wristLift, sweep=0, fold=0, rudder=0, trim=0) {
+    tail.rotation.set(trim, rudder*.14, -rudder*.18);
     for(let j=0;j<2;j++){
       const s=j?1:-1;
       shoulders[j].rotation.set(0,s*(.035+sweep+.77*fold),s*(lift-.62*fold),'YXZ');
