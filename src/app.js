@@ -240,7 +240,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   let plants = null, plantsReady = false;
   const hidden = new Set((params.get('hide') || '').split(','));
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const flight = createCoastalFlight();
+  const flight = createCoastalFlight({ ...lightUniforms, ...grade.uniforms });
   flight.group.visible = !hidden.has('life');
   scene.add(flight.group);
   const railSwallow = createRailSwallow();

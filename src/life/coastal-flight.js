@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { createSeaEagle } from './sea-eagle.js';
+import { featherMaterial } from './feather-material.js';
 
 // East, north and height above sea level in metres. The three territories sit off the
 // promontory, between the clifftop visitor and the head, above the beach, and out to sea.
 const lanes = [
-  { east:172, north:192, height:129, rx:34, rn:27, period:26.8, phase:.57, perch:[137,172] },
+  { east:180, north:182, height:141, rx:34, rn:27, period:26.8, phase:.57, perch:[137,172] },
   { east:101, north:127, height:105, rx:53, rn:29, period:36.2, phase:2.46, perch:[135,124] },
   { east:13, north:94, height:107, rx:56, rn:38, period:40.1, phase:-.68, perch:[13,86] },
 ];
@@ -66,11 +67,12 @@ function shelf(mesh, target) {
   return Number.isFinite(best)?site:null;
 }
 
-export function createCoastalFlight() {
+export function createCoastalFlight(light) {
+  const material=featherMaterial(light);
   const group=new THREE.Group();
   group.name='Cliff flight';
   const birds=lanes.map((lane,i)=>{
-    const rig=createSeaEagle(i===2);
+    const rig=createSeaEagle(i===2,material);
     rig.group.name=i===2?'Immature sea eagle':'Adult sea eagle '+(i+1);
     rig.group.scale.setScalar([1,.93,.91][i]);
     rig.group.rotation.order='YXZ';
@@ -93,7 +95,7 @@ export function createCoastalFlight() {
         if(!b.site) continue;
         root.quaternion.setFromUnitVectors(up,b.site.normal);
         root.rotateY(1.84+i*.71);
-        root.position.copy(b.site.point).addScaledVector(b.site.normal,.119);
+        root.position.copy(b.site.point).addScaledVector(b.site.normal,.119*root.scale.y);
         b.rig.pose(.04,-.1,0,1);
         continue;
       }
