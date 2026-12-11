@@ -242,6 +242,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
       plants.group.visible = !hidden.has('plants');
       scene.add(plants.group);
       if (hf) plants.setInstances(hf.plants);
+      farLand.setVegetation(plants);
       plantsReady = true;
       emit('plants', plants);
       checkLoaded();
