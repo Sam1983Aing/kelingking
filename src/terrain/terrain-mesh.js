@@ -5,6 +5,7 @@
 // atmosphere (src/sky/), and the haze with distance added on top.
 
 import * as THREE from 'three';
+import { trailBankWeights } from './trail-bank.js';
 import { makeTerrainPasses } from './terrain-draw-ranges.js';
 import { TERRAIN_PARS, TERRAIN_COLOR, TERRAIN_NORMAL, TERRAIN_LABEL, TERRAIN_BOUNCE } from './terrain-shader.js';
 import { SURFACES, surfaceGains, WET_SAND } from './surfaces.js';
@@ -113,14 +114,14 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
     // Every patch must find its place (patch() throws if not), or the shader silently loses
     // a feature: that is how the ground went without cast shadows until v3.
     shader.vertexShader = patchAll(shader.vertexShader, (s) => s
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;\nattribute vec4 aRock;\nvarying vec4 vRock;\nattribute vec4 aHorizon;\nvarying vec3 vHorizon;\nvarying float vFoot;\n' + AERIAL_VERT_PACKED)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec4 vWorldNormal;\nattribute float aTrailBank;\nattribute vec4 aRock;\nvarying vec4 vRock;\nattribute vec4 aHorizon;\nvarying vec3 vHorizon;\nvarying float vFoot;\n' + AERIAL_VERT_PACKED)
       // The haze per vertex. The mesh covers the whole island, so vertices well outside the
       // view skip it (the ground's triangles are small, so none spans the margin; and near
       // the camera, where one could, the haze is nothing anyway).
       .replace('#include <project_vertex>', `#include <project_vertex>
         vAp = vec4(0.0, 0.0, 0.0, 1.0);
         if (gl_Position.w > 0.0 && all(lessThan(abs(gl_Position.xy), vec2(1.3 * gl_Position.w)))) aerialVertex(vWorldPos);`)
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWorldNormal = normalize(mat3(modelMatrix) * objectNormal);')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWorldNormal = vec4(normalize(mat3(modelMatrix) * objectNormal), aTrailBank);')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRock = aRock;\nvHorizon = vec3(aHorizon.x, aHorizon.yz * 2.0 - 1.0);\nfloat facingLength2 = dot(vHorizon.yz, vHorizon.yz);\nvFoot = (facingLength2 > 0.16 && facingLength2 < 0.36) ? -1.0 : aHorizon.w * 8.0;'));
     shader.fragmentShader = patchAll(shader.fragmentShader, (s) => s
       .replace('#include <common>', '#include <common>\n' + SKY_PARS + AERIAL_FRAG_PACKED + CLOUD_SHADOW_GLSL + TERRAIN_PARS)
@@ -153,6 +154,7 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    g.setAttribute('aTrailBank', new THREE.BufferAttribute(trailBankWeights(hf), 1, true));
     g.setAttribute('aRock', new THREE.BufferAttribute(rock, 4, true));
     g.setAttribute('aHorizon', new THREE.BufferAttribute(horizon, 4, true));
     g.setIndex(new THREE.BufferAttribute(index, 1));

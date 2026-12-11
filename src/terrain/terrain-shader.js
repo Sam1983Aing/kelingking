@@ -32,7 +32,7 @@ uniform sampler2D uStrataA;
 uniform sampler2D uStrataB;
 uniform sampler2D uStrataC;
 varying vec3 vWorldPos;
-varying vec3 vWorldNormal;
+varying vec4 vWorldNormal;   // w is the exposed trail bank fraction
 // From the mesh builder: sand under an overhang, share of the sky not hidden by rock
 // overhead, how far the face is carved in (/ 32 m), and whether it stands on sand.
 varying vec4 vRock;
@@ -1145,6 +1145,33 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     mixSurf(s, sd, sand);
   }
 
+  // Decimetre pockets of dark topsoil stay under roots. On the exposed cut,
+  // the smaller soil crumbs give way to a pale, broken limestone subsoil.
+  // World-vertical bedding crosses the face, while runoff cuts across it.
+  float verge = vWorldNormal.w * (1.0 - sand) * (1.0 - smoothstep(35.0, 65.0, distance(P,cameraPosition)));
+  if (verge > 0.006) {
+    vec2 fall = normalize(vec2(N.x, -N.z) + vec2(0.00001));
+    vec2 alongContour = vec2(-fall.y, fall.x);
+    float pocket = tn(g * 0.85 + 9.2) * 0.66 + tn(g * 2.40 + 16.7) * 0.34;
+    float broken = tn(g * 3.8 + vec2(5.6, 13.2));
+    float elevation = h + dot(g, vec2(0.06, -0.09)) + 0.32 * pocket;
+    float bedding = tn(vec2(dot(g,vec2(0.55,0.31)),elevation * 3.8)) * 0.64
+                  + tn(vec2(dot(g,vec2(-0.32,0.51)),elevation * 9.5)) * 0.36;
+    float stone = smoothstep(0.51, 0.72, bedding + 0.18 * (broken - 0.5) - 0.15 * (pocket - 0.5));
+    // The cut projects onto the same metric planes as the limestone. Retain
+    // albedo, shadow and normal detail coherently down to a walking pixel.
+    Surf mineral = triplanar(L_BEDS, 1.45, vec2(0.23,0.61));
+    float textureValue = clamp(luma(mineral.color) / 0.21, 0.30, 2.1);
+    vec3 earth = mix(vec3(0.115,0.064,0.031),vec3(0.225,0.155,0.083),pocket);
+    float ledge = smoothstep(0.35,0.68,stone) * (0.6 + 0.4 * broken);
+    vec3 ochre = mix(earth, vec3(0.33,0.265,0.177), ledge);
+    mineral.color = ochre * (0.56 + 0.68 * textureValue);
+    mineral.dn *= 0.64 + 0.30 * ledge;
+    mineral.rough = mix(0.93,0.79,stone);
+    mineral.ao = mix(0.86,1.0,mineral.ao);
+    mixSurf(s,mineral,verge);
+  }
+
   tNormalW = normalize(N + s.dn * 0.9);
   // Banked sand lies at its angle of repose (about 33 degrees), whatever the rock under it does.
   if (tBanked > 0.0) {
@@ -1171,7 +1198,7 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
 
 // Replaces the colour chunk: work out the surface, keep the numbers for later chunks.
 export const TERRAIN_COLOR = /* glsl */ `
-  vec3 tN = normalize(vWorldNormal);
+  vec3 tN = normalize(vWorldNormal.xyz);
   float tFp = max(length(fwidth(vWorldPos)), 0.005);
   diffuseColor.rgb = terrainSurface(vWorldPos, tN, tFp);
   // Under the crowns: the sun gets through the gaps, and green through the leaves.
@@ -1206,7 +1233,7 @@ export const TERRAIN_BOUNCE = /* glsl */ `
   if ((tWet > 0.01 || tGloss > 0.01) && vWorldPos.y > -0.3) {
 #endif
     vec3 Vw = normalize(cameraPosition - vWorldPos);
-    vec3 Ns = normalize(vWorldNormal);
+    vec3 Ns = normalize(vWorldNormal.xyz);
     vec3 Nw = normalize(mix(tNormalW, Ns, tGloss));
     float NoVw = max(dot(Nw, Vw), 1e-3);
     float Fw = 0.02 + 0.98 * pow(1.0 - NoVw, 5.0);
