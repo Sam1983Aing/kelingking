@@ -78,10 +78,23 @@ function makeWeather(p) {
   const N = WEATHER_SIZE, km = p.period / N;
   const layerKm = p.top - p.base;
   const R = new Float32Array(N * N), G = new Float32Array(N * N), B = new Float32Array(N * N), H = new Float32Array(N * N);
+  // Distance to a conservative horizontal bound for every weather lobe, in km.
+  // This coarse CPU map shares the existing weather texture. No extra GPU lookup.
+  const M = 128, stride = p.period / M, reach = 4;
+  const clearance = new Float32Array(M * M).fill(reach);
   const rand = mulberry32(p.seed * 9973 + 1);
   // Clusters: a slow field (a lattice every 8 km) that says where the sky is busy.
   const busy = valueNoise2(rand, Math.round(p.period / 8));
   const blob = (cx, cy, r, h, peak = h) => {
+    const extent = (reach + r) / stride;
+    const ix = cx / stride - 0.5, iz = cy / stride - 0.5;
+    for (let j = Math.ceil(iz - extent); j <= iz + extent; j++) {
+      for (let i = Math.ceil(ix - extent); i <= ix + extent; i++) {
+        const k = ((j % M + M) % M) * M + (i % M + M) % M;
+        const dx = (i - ix) * stride, dz = (j - iz) * stride;
+        clearance[k] = Math.min(clearance[k], Math.sqrt(dx * dx + dz * dz) - r);
+      }
+    }
     const rr = Math.ceil(r / km) + 1;
     const ci = cx / km, cj = cy / km;
     for (let j = Math.floor(cj - rr); j <= cj + rr; j++) {
@@ -116,11 +129,30 @@ function makeWeather(p) {
     r = Math.max(r, rMin);
     const k = Math.min(Math.max((r - 0.3) / 0.2, 0), 1);
     h = Math.min(h, r * (1.0 + 5.0 * k * k * (3 - 2 * k)) / layerKm);
-    if (active) blob(cx, cy, r, h);
+    // A trade-wind cloud grows several bubbling heads along one shared condensation
+    // shelf. Their prevailing axis follows the wind, while site-scale turning and
+    // different updraft strengths keep adjacent clouds from making identical caps.
+    const phase = 0.5 + 0.5 * Math.sin(cx * 3.73 + cy * 2.19);
+    const lift = 0.5 + 0.5 * Math.sin(cx * 5.13 - cy * 1.37);
+    const axis = (p.windHeading - 90) * Math.PI / 180 + (phase - 0.5) * 1.25;
+    const ex = Math.cos(axis), ez = Math.sin(axis);
+    const span = r * (1.18 + 0.72 * phase);
+    const core = h * (0.37 + 0.16 * lift);
+    const peak = h * (0.77 + 0.33 * lift);
+    if (active) {
+      for (let j = -1; j <= 1; j++) {
+        const along = j * span * 0.43;
+        blob(cx + ex * along, cy + ez * along, r * (0.73 - 0.07 * Math.abs(j)), core, peak);
+      }
+    }
     for (let t = 0; t < n; t++) {
-      const a = rand() * Math.PI * 2, d = r * (0.3 + 0.55 * rand());
-      const radius = r * (0.3 + 0.35 * rand()), height = h * (0.45 + 0.5 * rand());
-      if (active) blob(cx + Math.cos(a) * d, cy + Math.sin(a) * d, radius, height, h);
+      // Keep the four random draws per turret, preserving every weather site.
+      const a = rand(), side = rand() - 0.5, breadth = rand(), strength = rand();
+      const along = (2 * a - 1) * span;
+      const across = side * 0.76 * r;
+      const radius = r * (0.31 + 0.38 * breadth);
+      const height = peak * (0.46 + 0.55 * strength) * (0.78 + 0.22 * a);
+      if (active) blob(cx + ex * along - ez * across, cy + ez * along + ex * across, radius, height, peak);
     }
   };
   const cell = 1.2;                       // km between cloud sites
@@ -163,7 +195,12 @@ function makeWeather(p) {
       R[k] *= 1 - 0.97 * west * south * (1 - far);
     }
     data[k * 4] = Math.round(R[k] * 255);
-    data[k * 4 + 1] = Math.round(G[k] * 255);
+    // Empty texels have no parent height in alpha. Store their safe travel distance
+    // in the unused green height channel. Subtract a half cell diagonal and one
+    // weather texel before quantization so interpolation never skips a narrow lobe.
+    const ci = Math.floor(x / stride), cj = Math.floor(z / stride);
+    const safeKm = Math.max(0, clearance[cj * M + ci] - stride * 0.707107 - km);
+    data[k * 4 + 1] = H[k] > 0 ? Math.round(G[k] * 255) : Math.floor(safeKm / reach * 255);
     data[k * 4 + 2] = Math.round(B[k] * 255);
     data[k * 4 + 3] = Math.round(H[k] * 255);
   }
@@ -327,17 +364,21 @@ float lodFor(float texelKm) { return max(log2(max(gPixKm, 1e-4) / texelKm), 0.0)
 // bank's sheet amount.
 vec4 cloudWeather(vec2 xz) {
   vec4 w = textureLod(uWeather, (xz - uCloudWind) / uCloudLayer.z, lodFor(uCloudLayer.z / 1024.0));
+  bool empty = w.a <= 0.0;
+  float safeKm = w.g * 4.0;
   float r = length(xz);
   // Keep the sky over the island clear, so it stays in sun as on the photo day.
   w.r *= smoothstep(uCloudLayer.w, uCloudLayer.w * 2.2, r);
   // The island heats the air and grows the big cumulus; out over the open sea the trade
   // cumulus stay small and scattered (the photos' horizon: a thin band of small puffs).
   float open = smoothstep(6.0, 30.0, r);
-  w.ga *= 1.0 - 0.82 * open;
+  float vigor = smoothstep(0.27, 0.83, w.a);
+  w.ga *= 1.0 - mix(0.88, 0.66, vigor) * open;
   w.r *= 1.0 - 0.62 * open;
   // The bank: sheets that fill in 25 to 60 km out, where they pile up along the horizon.
   float bank = smoothstep(25.0, 60.0, r) * uCloudBank.x;
   w.b = bank > 0.0 ? clamp((w.b - (1.0 - bank)) / max(bank, 0.05), 0.0, 1.0) : 0.0;
+  if (empty) { w.g = 0.0; w.a = -safeKm; }
   return w;
 }
 
@@ -542,7 +583,22 @@ void main() {
     vec3 p = ro + rd * t;
     float h = length(p) - uRg;
     vec4 w = cloudWeather(p.xz);
-    if (w.r < 0.02 && w.b < 0.02) { fine = 0.0; wasEnvelope = false; t += coarse * 2.5; continue; }
+    if (w.r < 0.02 && w.b < 0.02) {
+      // A backed-up sample can be outside the envelope it just found. Keep
+      // approaching it in fine steps instead of repeating the same empty leap.
+      if (fine > 0.0) {
+        t += min(ds, 0.055);
+        fine -= 1.0;
+        continue;
+      }
+      fine = 0.0;
+      wasEnvelope = false;
+      // March to the next possible cloud, then approach its footprint in short
+      // steps. The independent far sea bank still uses its previous step limit.
+      float freeStep = max(min(coarse, 0.075), -w.a);
+      t += min(freeStep, max(24.0 - length(p.xz), coarse * 2.5));
+      continue;
+    }
     // Enter fine steps at the cloud envelope, before finding an opaque sample.
     // Otherwise a coarse stride can skip a thin cumulus entirely in some rays,
     // leaving stripes and bright fragments beside rays that did hit it.
@@ -731,7 +787,7 @@ export function createClouds(renderer, atmosphere, opts = {}) {
   };
   let weatherKey = '';
   function applyParams() {
-    const key = `${params.coverage}|${params.period}|${params.seed}`;
+    const key = `${params.coverage}|${params.period}|${params.seed}|${params.windHeading}`;
     if (key !== weatherKey) {
       weatherKey = key;
       uniforms.uWeather.value?.dispose();

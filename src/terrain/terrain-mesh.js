@@ -5,6 +5,8 @@
 // atmosphere (src/sky/), and the haze with distance added on top.
 
 import * as THREE from 'three';
+import { trailBankWeights } from './trail-bank.js';
+import { makeTerrainPasses } from './terrain-draw-ranges.js';
 import { TERRAIN_PARS, TERRAIN_COLOR, TERRAIN_NORMAL, TERRAIN_LABEL, TERRAIN_BOUNCE } from './terrain-shader.js';
 import { SURFACES, surfaceGains, WET_SAND } from './surfaces.js';
 import { STRATA, SHADOW_ROWS, buildStrata } from './strata.js';
@@ -87,6 +89,7 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
     uContours: { value: 0 },
     uClay: { value: 0 },
     uBeachTop: { value: 4.6 },
+    uSandStepOrigin: { value: new THREE.Vector2(1e5, 1e5) },
     uSandAlb: { value: surfaceAlbedo('aerial_beach_01') },
     uWetTint: { value: new THREE.Vector3(...WET_SAND) },
     // The swash's clock and settings come from the sea (main.js shares its uniforms).
@@ -98,7 +101,6 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
     uSwashRect: { value: new THREE.Vector3(0, 0, 1) },
     uSurfColor: { value: null },
     uSurfNormal: { value: null },
-    uSurfMask: { value: null },
     uGain: { value: surfaceGains().map((g) => new THREE.Vector3(...g)) },
     uTile: { value: SURFACES.map((s) => s.tile) },
     // Ground that bounces light up: sea (with the sky it reflects), and the sand and scrub
@@ -112,15 +114,15 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
     // Every patch must find its place (patch() throws if not), or the shader silently loses
     // a feature: that is how the ground went without cast shadows until v3.
     shader.vertexShader = patchAll(shader.vertexShader, (s) => s
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNormal;\nattribute vec4 aRock;\nvarying vec4 vRock;\nattribute vec4 aHorizon;\nvarying vec3 vHorizon;\nvarying float vFoot;\n' + AERIAL_VERT_PACKED)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nvarying vec4 vWorldNormal;\nattribute float aTrailBank;\nattribute vec4 aRock;\nvarying vec4 vRock;\nattribute vec4 aHorizon;\nvarying vec3 vHorizon;\nvarying float vFoot;\n' + AERIAL_VERT_PACKED)
       // The haze per vertex. The mesh covers the whole island, so vertices well outside the
       // view skip it (the ground's triangles are small, so none spans the margin; and near
       // the camera, where one could, the haze is nothing anyway).
       .replace('#include <project_vertex>', `#include <project_vertex>
         vAp = vec4(0.0, 0.0, 0.0, 1.0);
         if (gl_Position.w > 0.0 && all(lessThan(abs(gl_Position.xy), vec2(1.3 * gl_Position.w)))) aerialVertex(vWorldPos);`)
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWorldNormal = normalize(mat3(modelMatrix) * objectNormal);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRock = aRock;\nvHorizon = vec3(aHorizon.x, aHorizon.yz * 2.0 - 1.0);\nvFoot = aHorizon.w * 8.0;'));
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWorldNormal = vec4(normalize(mat3(modelMatrix) * objectNormal), aTrailBank);')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRock = aRock;\nvHorizon = vec3(aHorizon.x, aHorizon.yz * 2.0 - 1.0);\nfloat facingLength2 = dot(vHorizon.yz, vHorizon.yz);\nvFoot = (facingLength2 > 0.16 && facingLength2 < 0.36) ? -1.0 : aHorizon.w * 8.0;'));
     shader.fragmentShader = patchAll(shader.fragmentShader, (s) => s
       .replace('#include <common>', '#include <common>\n' + SKY_PARS + AERIAL_FRAG_PACKED + CLOUD_SHADOW_GLSL + TERRAIN_PARS)
       .replace('#include <color_fragment>', TERRAIN_COLOR)
@@ -142,32 +144,27 @@ export function createTerrain(atmosphereUniforms = {}, gradeUniforms = {}) {
   };
 
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
-  mesh.frustumCulled = false;
-  // Depth-only pass first, so the expensive shader runs once per pixel, only for the ground
-  // you actually see (cliffs hide a lot of plateau from most views).
-  const prepass = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
-  prepass.frustumCulled = false;
-  prepass.renderOrder = -2;
-  mesh.add(prepass);
+  const setDrawGeometry = makeTerrainPasses(mesh);
 
   function update(hf) {
+    const line = hf.trail?.line;
+    if (line?.x.length) uniforms.uSandStepOrigin.value.set(line.x.at(-1),line.y.at(-1));
+    else uniforms.uSandStepOrigin.value.set(1e5,1e5);
     const { positions, normals, index, rock, horizon } = hf.mesh;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    g.setAttribute('aTrailBank', new THREE.BufferAttribute(trailBankWeights(hf), 1, true));
     g.setAttribute('aRock', new THREE.BufferAttribute(rock, 4, true));
     g.setAttribute('aHorizon', new THREE.BufferAttribute(horizon, 4, true));
     g.setIndex(new THREE.BufferAttribute(index, 1));
     g.userData.gridTris = hf.mesh.gridTris;   // the ground grid's triangles come first, then the faces
-    mesh.geometry.dispose();
-    mesh.geometry = g;
-    prepass.geometry = g;
+    setDrawGeometry(g);
   }
 
   function setSurfaces(t) {
     uniforms.uSurfColor.value = t.color;
     uniforms.uSurfNormal.value = t.normal;
-    uniforms.uSurfMask.value = t.mask;
   }
 
   function setData(texture, extent, beachTop) {

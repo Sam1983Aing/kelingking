@@ -3309,3 +3309,52 @@ soften at reduced resolution; distant impostors retain discrete baked directions
 existing coverage treatment. This fixes the reported near-foliage breakup without claiming
 infinite detail or adding a temporal post-processing pass. Own-render evidence is in
 `docs/gallery/v34`; raw PNG buffers and clips remain local in `captures/v34/`.
+
+## V35 stage 1 · Water
+
+Sam approved round 9 after about 2 hours 3 minutes of water work on December 10, 2026, and authorized this version as the cliff-stage starting point. The blind reviewer preferred it to V34 in all nine water views, with scores from 6 to 7.5 against the brief's target of 8. The handoff tag records that visual approval.
+
+The MengTo water skill at `05c9baf` supplied the sun glitter, horizon-safe reflections, thin-crest transmission and cellular foam. Crossed wind ripples break up the sunset path. Spent foam drifts off the rocks, the shallow sheet reflects the cliff, and spray clears the skyline at the lip. Its motion and eight-second breaker timing are repeatable. All 33 samples of the original breaker solver matched V34. All nine water captures and the clip reported zero console errors. The separate hero gallery emitted texture-unit warnings on the capture GPU.
+
+The [stage report](../v35/1-water/REPORT.md) has the paired captures, timings and remaining issues. The clearest residuals are the straight wet edge in the beach view and block-shaped foam in the close-up.
+
+## V35 stage 2 · Cliff rock and cliff foot
+
+Sam approved round 9 (scene commit `8ba41b1`) after about 1 h 47 min. The work began with a pale limestone matrix at measured scan scale, then introduced actual joint faces and undercuts. Sand banks, supported slabs and small rockfall fragments break the lower contact. Shadows come from the cliff and loose-rock triangles. A first bank buried the stones, and the first distal chips appeared to float until their shadows were fitted to the rockfall. Both failures are preserved in the stage evidence.
+
+The final blind judge identified coastal limestone in every view and preferred round 9 to V34 in all eight comparisons. Scores ranged from 4.5 to 6.5. The sharp triangular edge at the southern foot and the uniform dark band around the islet remain visible. Both protected silhouette images match V34 pixel for pixel. The eleven water and route inputs match, and the eight approved stills have zero console errors. The [stage report](../v35/2-cliff/REPORT.md) gives the round-by-round times, comparisons and performance measurements.
+
+## V35 stage 3 · Sand and shoreline, December 10, 2026
+
+Sam approved round 6 after about 54 minutes. The terrain now uses the running swash for pore drainage and a thin reflective film. Historic runup places shell fragments and torn fronds. At walking height, loose scours, real-scale grain and three barefoot paths give the sand scale. One angular wet edge came from filtering drying time before converting it to moisture. A black line seen from the viewpoint came from downward shading normals on flat sand. We corrected both on the ground.
+
+The final timesheet records 1 h 03 min. Round 6 won all seven blind comparisons and scored 6.5–7.5/10. The largest 24-trial slowdown was shoreBreak +17.1% against V34. Nine raw swash maps matched the cliff handoff. The seven official stills and 300-frame walk reported zero console errors. The user-approved handoff is tagged `polish-v35-s3`. [Detailed report and pairs](../v35/3-sand/REPORT.md)
+
+## V35 stage 4 · Sky, clouds and the far edge
+
+Sam approved round 5, scene commit `aad76f5`, after about 57 minutes on December 10. The clouds have wind-aligned crowns and the marcher takes shorter steps near thin edges. The surveyed coast extends beyond the former square boundary. The existing forest species bridge that boundary. Evening light passes through cliff and canopy shadows and fades as the camera turns away. The clifftop outline stayed exact, and the evening sun remained at bearing 280.07°, elevation 18.67°.
+
+The handoff records visual approval before the two-hour, six-round minimum. A sixth cloud-shading experiment was rendered separately and excluded from the handoff. The [stage report](../v35/4-sky/REPORT.md) contains the final blind scores, paired speed tests, timesheet and comparison film.
+
+## V35 stage 5 · Trail rails and bare ground
+
+Sam approved the bamboo rails and continuous gravel ridge after about 54 minutes on December 10. Five rounds replaced the upper timber with fitted culms, developed the rind and cut ends, weathered the cut bank, seated grit in the steps and grew roots and tufts outside the walking corridor. Two evening lenses recorded zero underlying ground pixels in the foreground gravel after the walking height was corrected. The fifth round retained the approved bamboo and walking surface. The [stage report](../v35/5-trail/REPORT.md) records all five rounds, final blind results and repeated frame times.
+
+## V35 stage 6 · Birds and butterflies
+
+Sam approved the wildlife at 23:29 after about 44 minutes. Five rounds placed three white-bellied sea eagles along the cliff, a Pacific swallow on a bamboo rim, and two common grass yellows on the trail. Flight is repeatable at a fixed scene time. The swallow responds to an approaching visitor. Both butterflies follow the wind on their own leaf. The reduced-motion check held all six animals still at five sampled times.
+
+The first return flight crossed the hillside. The revised approach clears the terrain at both supported resolutions. The [stage report](../v35/6-life/REPORT.md) distinguishes Sam’s early approval from the measured scores and performance. The original frames, close views and two approved films are there too.
+
+## V35 stage 7 · Walking back up
+
+Sam approved the fourth walking preview at about 23:54 on December 10. Scrolling uphill turns the camera in roughly one second. The climb follows the stair center around the switchbacks. On the steep bend at 40 m, the old camera passed over the bank 51 cm from the centerline. The approved camera is 7 mm from center at that same stop. Its gaze follows the nearer treads around the inner rail.
+
+The final comparison includes both the original V34 and the Stage 6 handoff. The original has the earlier materials. All three downhill JPEGs match the approved starting scene byte for byte. The [stage report](../v35/7-walk-back/REPORT.md) includes the time, rounds, independent scores, frame timings, input checks and an evening replay.
+
+## V35 stage 8 · Sound
+
+Sam approved take 6 at 01:21 on December 11, about 56 minutes after asking for it. Claude built this stage, not Codex. Everything is Web Audio made by the page, with no files. Each wave crash comes from that breaker column's own impact, read back from the GPU. The rush before each wave comes from the columns closing on their break. Wind and leaves follow the same gusts that bend the plants. Footsteps follow the metres walked: concrete, earth and log treads, then sand. The swallow and the eagles call when they fly. The sound is silent until Sam presses Sound, and it stays on or off for the next visit.
+
+Sam asked for quick takes instead of the stage clock and judge, so there is no timesheet. Two rounds of his notes shaped the result. First, the waves came down 25% and the footsteps were rebuilt. Next, the wave changed from hundreds of crackling bursts into one swelling surf voice. Take 6 averages -24.7 LUFS with peaks at -13.5 dB. It has no clicks and creates no AudioContext before a tap. With the sound off, it costs nothing per frame. The [stage report](../v35/8-sound/REPORT.md) lists the takes and what each one fixed.
+

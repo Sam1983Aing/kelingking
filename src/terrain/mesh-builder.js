@@ -21,7 +21,11 @@
 //    above which rock hides the sun, and which way is out.
 
 import { buildStrata, strataWarp, strataStrength, coarseAt } from './strata.js';
+import { scatterPlants } from '../veg/scatter.js';
+import { cutSeaFaces, seatClumps } from './sea-face-fractures.js';
 import { signedDistance } from './heightfield.js';
+import { bakeRockfallLight } from './rockfall-light.js';
+import { appendRockfall, cliffFootBank, packRockfallHorizon, runoutDeposit } from './rockfall.js';
 import { sandRelief } from './sand-relief.js';
 
 export function buildTerrainMesh(hf, layout, M) {
@@ -61,6 +65,9 @@ export function buildTerrainMesh(hf, layout, M) {
   const near = (x, y) => 1 - smooth(dt.r - 40, dt.r, Math.hypot(x - dt.at[0], y - dt.at[1]));
   const across = (x, y) => lerp(lerp(cfg.faceStep[1], cfg.faceStep[0], inFocus(x, y)), dt.step, near(x, y)) / q;
   const bands = { pos: [], nrm: [], idx: [], rock: [], lit: [], hor: [], tuck: [], strips: [], hash: new Map() };
+  const finishStrips = [];
+  const covePiers = [];
+  const e = f.cell;
   let nCols = 0;
   for (const chain of chains) {
     const pts = resampleChain(chain, (x, y) => across(x, y) * cfg.faceStepAlong);
@@ -113,6 +120,12 @@ export function buildTerrainMesh(hf, layout, M) {
     }
     flush();
   }
+
+  // The same scatter used by the renderer supplies the actual rock-root contacts.
+  // Separating positions from shading lets the final cuts receive the usual normals,
+  // ledge shadows and bounce, without rerunning the scatter or lighting calculations.
+  const plants = layout.plants ? scatterPlants(hf, layout, surfaceShift) : null;
+  const cliff = cutSeaFaces(bands, plants?.data ?? [], route);
 
   // One strip of face: columns along it, each a line of vertices up its profile, evenly
   // spaced along the carved surface. Neighbouring columns can have a row more or less;
@@ -304,7 +317,39 @@ export function buildTerrainMesh(hf, layout, M) {
           bands.pos[v + 2] = lerp(bands.pos[v + 2], z - col.gy * recess, w);
         }
       }
+      // Cut the beach-facing wall inside the established coastal outline.
+      // Work on the final strip after the corner smoothing and before its normal
+      // and overhang horizon are measured, so the ledges cast their own shade.
+      for (const col of cols) {
+        const face = col.P.feat;
+        const weight = face.onSand * face.wall * col.fade;
+        if (weight < 0.02) continue;
+        for (let row = 1; row < col.R - 1; row++) {
+          const vertex = col.first + row, v = vertex * 3;
+          const x = bands.pos[v], h = bands.pos[v + 1], y = -bands.pos[v + 2];
+          if (h < 1.9 || h > 36 || seaContact.has(vertex)) continue;
+          const floor = sandHeightAt(x, y);
+          const support = smooth(floor + 0.25, floor + 1.65, h);
+          const crown = 1 - smooth(Math.min(24, face.hEdge - 8), Math.min(36, face.hEdge - 2), h);
+          const bed = brokenBedRelief(col.x, col.y, h) * support;
+          const ends = northCoveEnds(col.x, col.y, h - floor);
+          const mask = weight * keep(x, y);
+          const d = (bed + ends) * crown * mask;
+          const pier = northCovePiers(col.x, col.y, h - floor);
+          const lip = northCoveDripEdge(x, y, h);
+          const shift = (pier * crown + lip) * mask;
+          if (shift) covePiers.push({ v, gx: col.gx, gy: col.gy, shift });
+          bands.pos[v] += col.gx * d;
+          bands.pos[v + 2] -= col.gy * d;
+          bands.rock[v + 2] = Math.max(0, bands.rock[v + 2] + d);
+        }
+      }
     }
+    finishStrips.push(() => shadeStrip(cols, at));
+  }
+
+  function shadeStrip(cols, at) {
+    const n = cols.length;
     const pa = [0, 0, 0], pb = [0, 0, 0];
     for (let k = 0; k < n; k++) {
       const col = cols[k], L = cols[Math.max(0, k - 1)], Rt = cols[Math.min(n - 1, k + 1)];
@@ -499,7 +544,6 @@ export function buildTerrainMesh(hf, layout, M) {
   const beachCover = new Float32Array(M * M);
   const floorWeight = new Float32Array(M * M);
   let pushed = 0;
-  const e = f.cell;
   const deposits = new Float32Array(M * M);
   function groundAt(x, y, out) {
     let px = x, py = y, h = heightAt(x, y), covered = 0, contact = 0;
@@ -564,14 +608,20 @@ export function buildTerrainMesh(hf, layout, M) {
     }
     const originalH = h;
     h = lerp(h, sandH, beachFloor);
-    const deposit = sandZone * smooth(0.15, 1.5, originalH - sandH)
-      * (1 - smooth(sandH + 0.15, sandH + 0.8, h));
+    // The part of a fan above the original beach is deposited material too.
+    // Carry its sand cover across the shoulder that faces away from the wall.
+    let sediment = smooth(0.15, 1.5, originalH - sandH);
+    if (beachFloor > 0.05 && sandH > 1.8) {
+      const raised = sandH - sandHeightAt(x, y);
+      sediment = Math.max(sediment, smooth(0.07, 0.34, raised));
+    }
+    const deposit = sandZone * sediment * (1 - smooth(sandH + 0.15, sandH + 0.8, h));
     out[0] = px; out[1] = h; out[2] = -py;
     out[3] = covered; out[4] = contact; out[5] = beachFloor; out[6] = deposit;
   }
   // A shallow deposited bank seats the beach against the actual carved toe.
   // Use the final rock contour, not the uncarved heightfield's displaced edge.
-  const toeHash = new Map();
+  const toeHash = new Map(), toes = [];
   for (const cols of bands.strips) {
     let previous = null;
     for (const col of cols) {
@@ -586,6 +636,7 @@ export function buildTerrainMesh(hf, layout, M) {
       const h = sandHeightAt(bands.pos[a], -bands.pos[a + 2]) + 0.65;
       const u = Math.min(Math.max((h - bands.pos[a + 1]) / Math.max(bands.pos[b + 1] - bands.pos[a + 1], 1e-5), 0), 1);
       const point = [lerp(bands.pos[a], bands.pos[b], u), -lerp(bands.pos[a + 2], bands.pos[b + 2], u)];
+      toes.push({ x: point[0], y: point[1], col });
       if (previous && Math.hypot(point[0] - previous[0], point[1] - previous[1]) < 8) {
         const key = hashKey((point[0] + previous[0]) / 2, (point[1] + previous[1]) / 2);
         if (!toeHash.has(key)) toeHash.set(key, []);
@@ -594,15 +645,34 @@ export function buildTerrainMesh(hf, layout, M) {
       previous = point;
     }
   }
+  // The older sediment bank and its deposited blocks stay where they settled.
+  // Bedrock projects through that bank. Measure normals and sky after applying
+  // these exposures, then use the new wall to shade the adjoining sand.
+  const originalCove = new Map();
+  for (const { v, gx, gy, shift } of covePiers) {
+    originalCove.set(v / 3, bands.pos.slice(v, v + 3));
+    bands.pos[v] += gx * shift;
+    bands.pos[v + 2] -= gy * shift;
+    bands.rock[v + 2] = Math.max(0, bands.rock[v + 2] + shift);
+  }
+  if (plants && originalCove.size) cliff.roots.push(...seatClumps(bands, plants.data, originalCove));
+  for (const finish of finishStrips) finish();
+  const toeBounds = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const toe of toes) {
+    toeBounds.x0 = Math.min(toeBounds.x0, toe.x - 7);
+    toeBounds.y0 = Math.min(toeBounds.y0, toe.y - 7);
+    toeBounds.x1 = Math.max(toeBounds.x1, toe.x + 7);
+    toeBounds.y1 = Math.max(toeBounds.y1, toe.y + 7);
+  }
   function beachHeightAt(x, y) {
     const h = sandHeightAt(x, y);
-    if (h < 1.8) return h;
+    if (h < 1.8 || x < toeBounds.x0 || x > toeBounds.x1 || y < toeBounds.y0 || y > toeBounds.y1) return h;
     const path = route?.nearest(x, y, 3);
     const clear = path ? smooth(route.lerpAt(route.w, path) / 2 + 0.25, 2.3, path.d) : 1;
     if (clear < 0.001) return h;
     const ci = Math.floor(x / 2), cj = Math.floor(y / 2);
-    let d2 = 9;
-    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+    let d2 = 36;
+    for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) {
       const segments = toeHash.get((ci + di) * 65536 + cj + dj);
       if (segments) for (const p of segments) {
         const dx = p[2] - p[0], dy = p[3] - p[1];
@@ -610,7 +680,9 @@ export function buildTerrainMesh(hf, layout, M) {
         d2 = Math.min(d2, (x - p[0] - u * dx) ** 2 + (y - p[1] - u * dy) ** 2);
       }
     }
-    return h + clear * 0.95 * Math.exp(-d2 / 2.8) * (1 - smooth(2.2, 3, Math.sqrt(d2)));
+    const distance = Math.sqrt(d2);
+    const fill = distance < 6 ? cliffFootBank(x, y, distance) : 0;
+    return h + clear * smooth(1.8, 2.4, h) * (fill + runoutDeposit(x, y));
   }
   // At the strip ends, a thin sand veneer joins the same deposited bank.
   // Its mask is measured against the final bank height, never against the
@@ -687,6 +759,7 @@ export function buildTerrainMesh(hf, layout, M) {
     floorVertices.set(v, index);
     return index;
   };
+  cliff.recessGrid(pos, M);
   const gridNrm = gridNormals(pos, M);
   // Refine only low, rising beach-contact cells. Shared fine edges use one
   // evaluator; the surrounding coarse cells split their edges to match. This
@@ -750,6 +823,7 @@ export function buildTerrainMesh(hf, layout, M) {
   const gridIdx = gridIndex(M, pos, cfg.cull, cover, beachCover, floorWeight, floorVertex, fineCells, fineCount, fineVertex, stitchCenter);
 
   // Both into one mesh: the grid first, the strips after it.
+  const rockfall = appendRockfall({ bands, toes, beachHeightAt, route, pos, gridIdx });
   const nb = bands.pos.length / 3;
   const positions = new Float32Array(pos.length + bands.pos.length);
   positions.set(pos); positions.set(bands.pos, pos.length);
@@ -800,6 +874,7 @@ export function buildTerrainMesh(hf, layout, M) {
     rock[o + 2] = Math.round(255 * Math.min(bands.rock[v * 3 + 2] / 32, 1));
     rock[o + 3] = Math.round(255 * Math.min(Math.max(bands.lit[v], 0), 1));
   }
+  packRockfallHorizon(bands, rockfall.runs, horizon, M * M);
   const bandIdx = [];
   const base = M * M;
   for (let t = 0; t < bands.idx.length; t += 3) {
@@ -809,8 +884,9 @@ export function buildTerrainMesh(hf, layout, M) {
   }
   const index = new Uint32Array(gridIdx.length + bandIdx.length);
   index.set(gridIdx); index.set(bandIdx, gridIdx.length);
+  bakeRockfallLight(positions, normals, index, rock, gridIdx.length / 3, base, rockfall);
   // (strips and bandPos are for inspecting the faces from node, see PROCESS.md.)
-  return { positions, normals, index, rock, horizon, M, moved: nb, columns: nCols, pushed, surfaceShift, strips: bands.strips, bandPos: bands.pos,
+  return { positions, normals, index, rock, horizon, plants, cliffRoots: cliff.roots, M, moved: nb, columns: nCols, pushed, surfaceShift, strips: bands.strips, bandPos: bands.pos,
     contactCells: fineCount, contactVertices: fineNodes.size, gridTris: gridIdx.length / 3, faceTris: bandIdx.length / 3, ms: Math.round(performance.now() - t0) };
 }
 
@@ -926,6 +1002,91 @@ function refine(t, h, tooLong, hAt, c = null, cOf = null) {
 }
 
 // ---------------------------------------------------------------- carving
+
+// At the north cove the low notch is interrupted where a thick bed survives
+// down to the deposited beach. Adjacent blocks have lost their drip ledge.
+// Shape the return face and toe together, so the sunlight can reach the recess
+// through the missing piece and stop at the footprint of the surviving one.
+function northCoveEnds(x, y, aboveBeach) {
+  if (x < 122 || x > 186 || y < 232 || y > 292 || aboveBeach < -0.8 || aboveBeach > 23) return 0;
+  const local = smooth(122, 147, x) * (1 - smooth(175, 186, x));
+  const cross = y + 0.22 * (x - 157);
+  const h = aboveBeach;
+  const ramp = smooth(-1.3, -0.15, h);
+  const joint = cross + 0.24 * h;
+  const northButtress = smooth(264.4, 266.1, joint) * (1 - smooth(272.1, 276.8, joint));
+  const southButtress = smooth(241.6, 244.5, joint) * (1 - smooth(247.0, 248.5, joint));
+  const face = 1 - smooth(1.7, 10.5, h);
+  const shelf = 1 - smooth(8.0, 18.5, h);
+  const returnFace = -northButtress * (2.8 * face + 0.9 * shelf)
+                   -southButtress * (2.05 * face + 0.6 * shelf);
+  const tilted = cross - 0.13 * h;
+  const lost = smooth(251.0, 252.9, tilted) * (1 - smooth(258.7, 260.1, tilted));
+  const roof = smooth(0.8, 5.9, h) * (1 - smooth(12.0, 22.0, h));
+  return local * ramp * (returnFace + 3.65 * lost * roof);
+}
+
+// The upper wall owns most of this beach shadow. In front of it, short surviving
+// packages of rock run out across the sand. They step back across the bedding
+// and return to the parent wall between oblique joints.
+function northCovePiers(x, y, h) {
+  if (x < 133 || x > 173 || y < 244 || y > 298 || h < -1.2 || h > 10) return 0;
+  const strike = y + .22 * (x - 157);
+  const embed = smooth(-1.1, -.20, h);
+  const pier = (center, left, right, reach, bed, dip) => {
+    const s = strike - center, level = h + dip * s;
+    // The fan of joints broadens toward its landward root. Bed tops retreat
+    // across two fracture faces at different dips as they climb into the wall.
+    const joint = s + .17 * level;
+    const branch = Math.min(reach + .21 * s, (joint + left) * 2.65, (right - joint) * 1.93);
+    const front = reach - .10 * level - 5.1 * Math.max(0, level - bed);
+    const back = .53 * reach - .28 * level - 1.43 * Math.max(0, level - bed - 1.24);
+    const parting = .34 * Math.max(0, 1 - Math.abs(level - .72) / .36);
+    return Math.max(0, Math.min(branch, Math.max(front, back)) - parting);
+  };
+  // At the split northern spur the low, offset plinth survives to its south
+  // after the bed above it was lost. A sand pocket fits between the two toes.
+  const north = Math.max(pier(270.15, 4.5, 4.0, 7.2, 1.30, -.18),
+                         pier(266.25, 1.72, 2.15, 4.8, .66, .13));
+  return -embed * (north + pier(253.7, 4.2, 3.55, 9.3, 1.05, .16)
+                         + pier(289.75, 4.4, 5.4, 6.9, 1.60, .21));
+}
+
+// Two failures at the edge of the mid-height bed open the small wedge of
+// daylight below it. Up-beach the deeper shadow is from the intact upper cliff.
+function northCoveDripEdge(x, y, h) {
+  if (x < 151 || x > 161 || y < 252 || y > 267 || h < 21 || h > 35) return 0;
+  const s = y + .32 * (x - 156) + .12 * (h - 28);
+  const broken = smooth(255.4, 256.5, s) * (1 - smooth(257.6, 258.7, s))
+               + .67 * smooth(262.1, 263.0, s) * (1 - smooth(263.95, 265.0, s));
+  const exposed = smooth(151, 153, x) * (1 - smooth(159, 161, x));
+  return 2.55 * broken * exposed * smooth(21, 25, h) * (1 - smooth(30.4, 35, h));
+}
+
+// Bed-scale fractures at the foot, measured in metres. Two oblique joint families
+// terminate beds at different distances along the wall. The notch below an
+// intact slab is deeper than its exposed nose.
+function brokenBedRelief(x, y, h) {
+  const strike = 0.81 * x + 0.59 * y;
+  const cross = 0.59 * x - 0.81 * y;
+  const z = h + strataWarp(x, y);
+  const bed = z / 4.9 + 0.27 * Math.sin(z * 0.31 + 0.7) + 0.045 * Math.sin(strike * 0.051);
+  const unit = Math.floor(bed), v = bed - unit;
+  const along = (strike + 0.19 * h) / 9.7 + 0.27 * Math.sin(strike / 16)
+    + 0.31 * Math.sin(unit * 7.13);
+  const panel = Math.floor(along), u = along - panel;
+  const seed = Math.sin(panel * 37.3 + unit * 71.9 + 2.6);
+  const end = Math.min(u, 1 - u);
+  const bevel = smooth(0.015, 0.14, end);
+  const split = (cross - 0.25 * h) / 16.3 + 0.18 * Math.sin(strike / 22);
+  const fracture = 1 - smooth(0.012, 0.082, Math.abs(split - Math.round(split)));
+  const joint = (1 - bevel) * smooth(0.04, 0.19, v) * (1 - smooth(0.82, 0.99, v));
+  const slab = smooth(0.03, 0.22, v) * (1 - smooth(0.83, 0.99, v)) * bevel;
+  const nose = smooth(0.50, 0.83, v) * (1 - smooth(0.86, 0.99, v));
+  const undercut = Math.exp(-(((v - 0.16) / 0.16) ** 2)) * (0.54 + 0.38 * seed);
+  return slab * (0.42 * seed + 0.23 * (u - 0.5) - 0.72 * nose)
+    + bevel * undercut + 0.74 * joint + 0.52 * fracture * slab;
+}
 
 // Horizontal offsets into the rock (positive = inland) for points on a profile.
 export function makeCarver(hf, layout, sample) {

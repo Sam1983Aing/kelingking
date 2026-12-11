@@ -4,6 +4,7 @@
 // (R = ground height, G = metres offshore, B = beach weight).
 // World coordinates: x = east, y = up, z = south. Map coordinates g = (x, -z) = (east, north).
 
+import { SAND_STEPS_GLSL } from './sand-footprints.js';
 import { SUN_SHADOW_GLSL } from './sun-shadow.js';
 import { STRATA, SHADOW_ROWS } from './strata.js';
 import { SURFACES } from './surfaces.js';
@@ -21,7 +22,6 @@ uniform float uClay;
 uniform float uBeachTop;
 uniform sampler2DArray uSurfColor;
 uniform sampler2DArray uSurfNormal;
-uniform sampler2DArray uSurfMask;
 uniform vec3 uGain[${NS}];
 uniform float uTile[${NS}];
 uniform vec3 uSandAlb;     // the beach's dry sand, linear (surfaces.js)
@@ -32,7 +32,7 @@ uniform sampler2D uStrataA;
 uniform sampler2D uStrataB;
 uniform sampler2D uStrataC;
 varying vec3 vWorldPos;
-varying vec3 vWorldNormal;
+varying vec4 vWorldNormal;   // w is the exposed trail bank fraction
 // From the mesh builder: sand under an overhang, share of the sky not hidden by rock
 // overhead, how far the face is carved in (/ 32 m), and whether it stands on sand.
 varying vec4 vRock;
@@ -116,6 +116,106 @@ vec3 tnd(vec2 p) {
   float k1 = b - a, k2 = c - a, k4 = a - b - c + d;
   return vec3(a + k1 * u.x + k2 * u.y + k4 * u.x * u.y, du * vec2(k1 + k4 * u.y, k2 + k4 * u.x));
 }
+// The grid anchors each deposit in map metres. At its centre, measure the
+// average bearing of the beach over eight metres of the real shore field.
+// A change in the heightmap resolution cannot translate the centre.
+const vec2 rippleAlong = vec2(0.28, 0.96);
+const vec2 rippleAcross = vec2(0.96, -0.28);
+float rippleShoreShear(vec2 center) {
+  vec2 uv = (rippleAlong * center.x + rippleAcross * center.y - uExtent.xy) / uExtent.z;
+  vec2 offset = rippleAlong * (4.0 / uExtent.z);
+  float inland = (textureLod(uData, uv - offset, 0.0).g - textureLod(uData, uv + offset, 0.0).g) / 8.0;
+  inland = clamp(inland, -0.63, 0.63);
+  return inland * inversesqrt(1.0 - inland * inland);
+}
+
+// A finite, smoothly tapered packet of ripples in metres. Ridges end,
+// curve and change spacing within a single deposit.
+// Returns height and its two derivatives in these coordinates.
+vec3 sandRipplePacket(vec2 p, vec2 screenX, vec2 screenY, vec2 origin) {
+  const vec2 cell = vec2(3.85, 1.43);
+  vec2 grid = (p + origin) / cell;
+  vec2 id = floor(grid);
+  vec2 seed = vec2(th12(id + origin), th12(id - origin + 6.7));
+  vec2 center = 0.50 + 0.12 * (seed - 0.5);
+  vec2 a = (fract(grid) - center) * cell;
+  vec2 radii = cell * mix(vec2(0.29, 0.32), vec2(0.425, 0.42), seed.yx);
+  vec2 n = a / radii;
+  float window = 1.0 - dot(n, n);
+  if (window <= 0.0) return vec3(0.0);
+  float envelope = window * window;
+  vec2 dEnvelope = -4.0 * window * n / radii;
+
+  float k = 6.2831853 / mix(0.145, 0.245, seed.x);
+  float shear = rippleShoreShear((id + center) * cell - origin) + mix(-0.19, 0.19, seed.y);
+  float curve = mix(-0.081, 0.081, th12(id + 19.8));
+  float sweep = a.y + shear * a.x + curve * a.x * a.x;
+  float chirp = 0.25 * (seed.x - 0.5);
+  float phase = k * sweep * (1.0 + chirp * sweep) + 6.2831853 * seed.y;
+  vec2 phaseGrad = k * (1.0 + 2.0 * chirp * sweep) * vec2(shear + 2.0 * curve * a.x, 1.0);
+  float phaseWidth = abs(dot(phaseGrad, screenX)) + abs(dot(phaseGrad, screenY));
+  float fundamental = exp(-0.30 * phaseWidth * phaseWidth);
+  float harmonic = 0.12 * fundamental * fundamental * fundamental;
+  float shape = sin(phase) + harmonic * sin(2.0 * phase + 0.7);
+  float tangent = cos(phase) + 2.0 * harmonic * cos(2.0 * phase + 0.7);
+  float height = mix(0.0048, 0.0092, seed.y) * fundamental;
+  return height * vec3(envelope * shape, dEnvelope * shape + envelope * tangent * phaseGrad);
+}
+
+// Wind scours a hollow and accumulates the removed material a short distance
+// downwind. The paired profiles give each scoop a lee lip on just one side.
+vec3 sandScoop(vec2 at) {
+  vec3 v = tnd(at);
+  float z = clamp((v.x - 0.31) / 0.47, 0.0, 1.0);
+  return vec3(z * z * (3.0 - 2.0 * z), (6.0 / 0.47) * z * (1.0 - z) * v.yz);
+}
+
+// Sand retains only the maximum runup above 0.30 m at still-water height.
+// A contributing wave clears its front lobes (at most 0.0625 m), so its
+// velocity, thickness, drainage and lobe shape cannot change this deposit.
+float sandPriorReach(vec2 p) {
+  float clock = waveClock(uTime - uPeriod) / uPeriod;
+  float jag = shoreJag(p);
+  float i0 = floor(clock + jag);
+  float reach = 0.30;
+  for (int k = -3; k <= 1; k++) {
+    float idx = i0 + float(k);
+    float arrival = idx - jag;
+    // Only evaluate the nonlinear timing wobble at a possible leading edge.
+    if (clock < arrival - 0.06) continue;
+    if (clock < arrival + 0.06) {
+      float wob = swNoise(p * 0.03 + idx * 5.13) - 0.5;
+      if (clock < arrival - 0.12 * wob) continue;
+    }
+    float big = setSize(idx) * mix(0.6, 1.2, swNoise(p * 0.04 + idx * 7.31));
+    float runup = uRunup * (0.45 + 0.55 * big) * (0.78 + 0.44 * swNoise(p * 0.09 + idx * 3.7));
+    reach = max(reach, runup);
+  }
+  return reach;
+}
+
+// Water stores seconds since the sheet left each texel. Absorption is
+// exponential: convert each center to retained pore water and surface
+// film before interpolating the mixture on the sandy bed.
+vec2 sandPoreResponse(vec2 g, float retention, float drainage) {
+  ivec2 size = textureSize(uSwashMap, 0);
+  vec2 uv = (g - uSwashRect.xy) / uSwashRect.z;
+  vec2 cell = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size) - 1.0001);
+  float rim = smoothstep(0.0, 0.02, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  ivec2 p = clamp(ivec2(floor(cell)), ivec2(0), size - 2);
+  vec2 t = fract(cell);
+  vec4 weights = vec4((1.0 - t.x) * (1.0 - t.y), t.x * (1.0 - t.y),
+                      (1.0 - t.x) * t.y, t.x * t.y);
+  vec4 age = max(-vec4(texelFetch(uSwashMap, p, 0).b,
+                       texelFetch(uSwashMap, p + ivec2(1, 0), 0).b,
+                       texelFetch(uSwashMap, p + ivec2(0, 1), 0).b,
+                       texelFetch(uSwashMap, p + ivec2(1, 1), 0).b), 0.0);
+  age = mix(vec4(60.0), age, rim);
+  vec4 pores = (1.0 - smoothstep(46.0, 60.0, age)) * exp(-age / retention);
+  vec4 film = exp(-age / drainage) * smoothstep(0.12, 0.78, pores);
+  return vec2(dot(weights, pores), dot(weights, film));
+}
+
 vec4 tData(vec2 g) {
   vec2 uv = (g - uExtent.xy) / uExtent.z;
   vec4 d = texture2D(uData, clamp(uv, 0.0, 1.0));
@@ -136,6 +236,37 @@ float groundShadow(vec3 P, vec3 N) {
   float over = 1.0 - smoothstep(vHorizon.x - 0.012, vHorizon.x + 0.012, eSun);
   vec3 Q = P + vec3(o.x, 0.0, o.y) * (vRock.z * 32.0 + 0.6 + 3.0 * (1.0 - abs(N.y)));
   return over * bakedShadow(Q, 0.3);
+}
+
+uniform highp sampler2DShadow uCliffDepth;
+uniform mat4 uCliffShadowMatrix;
+uniform highp sampler2DShadow uRockfallDepth;
+uniform mat4 uRockfallMatrix;
+
+// Smaller than a pixel in the cliff atlas, a sliver of shadow can still cover
+// several centimetres of sand. The stones have their own fitted projection.
+float looseStoneSun(vec3 p, vec3 n) {
+  if (tSandW < 0.02 || p.y < 1.2 || p.y > uBeachTop + 5.0 || uSunDirW.y < 0.02) return 1.0;
+  vec4 q = uRockfallMatrix * vec4(p + n * 0.009 + uSunDirW * 0.008, 1.0);
+  vec3 uvz = q.xyz * 0.5 + 0.5;
+  if (q.w < 0.5 || any(lessThanEqual(uvz, vec3(0.0))) || any(greaterThanEqual(uvz, vec3(1.0)))) return 1.0;
+  return texture(uRockfallDepth, uvz);
+}
+
+// Sample the sun-facing depth of the real undercuts and fallen blocks. The
+// light's camera covers the beach. Keep the wider terrain horizon beyond it.
+float cliffMeshSun(vec3 p, vec3 n) {
+  float receiving = max(1.0 - smoothstep(6.0, 8.0, vFoot),
+                        smoothstep(0.2, 0.85, length(vHorizon.yz)) * (1.0 - tVegW));
+  if (receiving < 0.001 || p.y > 47.0 || uSunDirW.y < 0.02) return groundShadow(p, n);
+  vec3 biased = p + n * 0.065 + uSunDirW * 0.045;
+  vec3 uvz = (uCliffShadowMatrix * vec4(biased, 1.0)).xyz * 0.5 + 0.5;
+  float edge = min(min(uvz.x, uvz.y), min(1.0 - uvz.x, 1.0 - uvz.y));
+  if (edge <= 0.008 || uvz.z <= 0.0 || uvz.z >= 1.0) return groundShadow(p, n);
+  float coverage = receiving * smoothstep(0.008, 0.024, edge) * (1.0 - smoothstep(32.0, 47.0, p.y));
+  float visible = texture(uCliffDepth, uvz);
+  if (coverage >= 0.999) return visible;
+  return mix(groundShadow(p, n), visible, coverage);
 }
 
 uniform vec3 uBounceAlb[4];   // what the ground below sends back: sea, sand, land (albedo), and rock
@@ -213,8 +344,9 @@ struct Surf { vec3 color; vec3 dn; float rough; float ao; };
 // directions of increasing u and of the map's "up" (green).
 void sampleProj(int layer, vec2 uv, vec2 gx, vec2 gy, vec3 axisU, vec3 axisV, float w, inout Surf s) {
   vec3 c = textureGrad(uSurfColor, vec3(uv, float(layer)), gx, gy).rgb;
-  vec3 n = textureGrad(uSurfNormal, vec3(uv, float(layer)), gx, gy).xyz * 2.0 - 1.0;
-  vec2 m = textureGrad(uSurfMask, vec3(uv, float(layer)), gx, gy).rg;
+  vec4 pbr = textureGrad(uSurfNormal, vec3(uv, float(layer)), gx, gy);
+  vec2 n = pbr.xy * 2.0 - 1.0;
+  vec2 m = pbr.ba;
   s.color += c * w;
   s.dn += (axisU * n.x + axisV * n.y) * w;
   s.rough += m.r * w;
@@ -230,6 +362,54 @@ Surf triplanar(int layer, float tile, vec2 offset) {
   if (triW.x > 0.0) sampleProj(layer, vec2(triP.z, -triP.y) * k + offset, vec2(triDx.z, -triDx.y) * k, vec2(triDy.z, -triDy.y) * k, vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), triW.x, s);
   if (triW.y > 0.0) sampleProj(layer, triP.xz * k + offset, triDx.xz * k, triDy.xz * k, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), triW.y, s);
   if (triW.z > 0.0) sampleProj(layer, vec2(triP.x, -triP.y) * k + offset, vec2(triDx.x, -triDx.y) * k, vec2(triDy.x, -triDy.y) * k, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), triW.z, s);
+  s.color *= uGain[layer];
+  return s;
+}
+
+// On a wall the scan's horizontal axis runs along the rock; the vertical one
+// follows gravity. Four fixed compass planes put the nearest plane within
+// 22.5 degrees of any wall. The narrow overlap has no UV seam at a change of
+// plane. Each plane has a fixed metric and explicit screen gradients.
+vec2 cliffCardinal, cliffDiagonal;
+vec3 cliffW;
+void setCliffFrame(vec3 normal) {
+  vec2 horizontal = abs(normal.xz);
+  float ratio = min(horizontal.x, horizontal.y) / max(max(horizontal.x, horizontal.y), 0.0001);
+  float diagonal = smoothstep(0.28, 0.56, ratio);
+  cliffCardinal = horizontal.x > horizontal.y ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
+  cliffDiagonal = vec2(1.0, normal.x * normal.z >= 0.0 ? -1.0 : 1.0) * 0.70710678;
+  cliffW = vec3((1.0 - triW.y) * (1.0 - diagonal), triW.y, (1.0 - triW.y) * diagonal);
+}
+// Adjacent patches use rigid translations of the complete scan. The three
+// vertices of a triangular lattice share their placements across the edges.
+// Fading the smallest weights to zero keeps intact rock between transitions.
+void cliffPatch(int layer, vec2 uv, vec2 cell, vec2 dx, vec2 dy, vec3 U, float weight, inout Surf s) {
+  vec2 shift = vec2(th12(cell + 7.3), th12(cell + vec2(61.2, 12.8)));
+  sampleProj(layer, uv + shift, dx, dy, U, vec3(0.0, 1.0, 0.0), weight, s);
+}
+void cliffPlane(int layer, vec2 U, float k, vec2 offset, float weight, inout Surf s) {
+  vec2 uv = vec2(dot(triP.xz, U), -triP.y) * k + offset;
+  vec2 dx = vec2(dot(triDx.xz, U), -triDx.y) * k;
+  vec2 dy = vec2(dot(triDy.xz, U), -triDy.y) * k;
+  vec2 grid = mat2(1.0, 0.0, -0.5773503, 1.1547005) * uv;
+  vec2 cell = floor(grid), f = fract(grid);
+  float dir = 1.0;
+  if (f.x + f.y > 1.0) { cell += 1.0; f = 1.0 - f; dir = -1.0; }
+  vec3 weights = max(vec3(1.0 - f.x - f.y, f) - 0.19, 0.0);
+  weights *= weights;
+  weights *= weight / (weights.x + weights.y + weights.z);
+  vec3 axis = vec3(U.x, 0.0, U.y);
+  if (weights.x > 0.0) cliffPatch(layer, uv, cell, dx, dy, axis, weights.x, s);
+  if (weights.y > 0.0) cliffPatch(layer, uv, cell + vec2(dir, 0.0), dx, dy, axis, weights.y, s);
+  if (weights.z > 0.0) cliffPatch(layer, uv, cell + vec2(0.0, dir), dx, dy, axis, weights.z, s);
+}
+Surf cliffScan(int layer, float tile, vec2 offset) {
+  Surf s = Surf(vec3(0.0), vec3(0.0), 0.0, 0.0);
+  float k = 1.0 / tile;
+  if (cliffW.x > 0.0) cliffPlane(layer, cliffCardinal, k, offset, cliffW.x, s);
+  if (cliffW.y > 0.0) sampleProj(layer, triP.xz * k + offset, triDx.xz * k, triDy.xz * k,
+    vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), cliffW.y, s);
+  if (cliffW.z > 0.0) cliffPlane(layer, cliffDiagonal, k, offset + vec2(0.29, 0.43), cliffW.z, s);
   s.color *= uGain[layer];
   return s;
 }
@@ -250,55 +430,18 @@ Surf topLayer(int layer, float tile, vec2 rot, vec2 off, bool withColor) {
   vec2 q = R * triP.xz / tile + off;
   vec2 gx = R * triDx.xz / tile, gy = R * triDy.xz / tile;
   Surf s = Surf(vec3(0.0), vec3(0.0), 0.9, 1.0);
-  vec3 n = textureGrad(uSurfNormal, vec3(q, float(layer)), gx, gy).xyz * 2.0 - 1.0;
+  vec4 pbr = textureGrad(uSurfNormal, vec3(q, float(layer)), gx, gy);
+  vec2 n = pbr.xy * 2.0 - 1.0;
   s.dn = vec3(rot.x, 0.0, -rot.y) * n.x + vec3(-rot.y, 0.0, -rot.x) * n.y;
   if (withColor) {
     s.color = textureGrad(uSurfColor, vec3(q, float(layer)), gx, gy).rgb * uGain[layer];
-    vec2 m = textureGrad(uSurfMask, vec3(q, float(layer)), gx, gy).rg;
+    vec2 m = pbr.ba;
     s.rough = m.r; s.ao = m.g;
   }
   return s;
 }
 
-// Five lightly used routes across the upper beach. Each walker leaves alternating, spaced
-// impressions along a gently wandering line. World coordinates keep them from repeating with
-// the sand scans, and the rest of the beach stays undisturbed.
-vec3 beachPrints(vec2 g) {
-  vec2 uv = vec2(g.x + g.y, g.x - g.y) * 0.70710678;
-  vec3 mark = vec3(0.0); // normal tilt x/z, cavity
-  if (uv.x < 179.0 || uv.x > 242.0 || uv.y < -77.0 || uv.y > -28.0) return mark;
-  for (int i = 0; i < 5; i++) {
-    vec4 walk = i == 0 ? vec4(-44.15, 0.050, 185.0, 228.0)
-      : i == 1 ? vec4(-50.5, 0.065, 181.0, 222.0)
-      : i == 2 ? vec4(-34.0, -0.050, 185.0, 225.0)
-      : i == 3 ? vec4(-62.0, 0.030, 188.0, 230.0)
-      : vec4(-72.0, -0.075, 185.0, 241.0);
-    if (abs(uv.y - walk.x - walk.y * (uv.x - 200.0)) > 0.9) continue;
-    float stride = 0.63 + 0.028 * float(i);
-    float stepNo = floor((uv.x - walk.z) / stride + 0.5);
-    float at = walk.z + stepNo * stride;
-    if (at < walk.z || at > walk.w || abs(uv.x - at) > 0.25) continue;
-    float rnd = th12(vec2(stepNo + 31.0, float(i) * 17.0 + 7.0));
-    float u = uv.x - at + (rnd - 0.5) * 0.075;
-    float side = mod(stepNo, 2.0) < 1.0 ? -0.135 : 0.135;
-    float line = walk.x + walk.y * (at - 200.0) + 0.46 * sin(at * 0.11 + float(i) * 1.7);
-    float v = uv.y - line - side - (rnd - 0.5) * 0.065;
-    if (abs(v) > 0.16) continue;
-    float a = 0.145 * (0.92 + 0.15 * rnd);
-    float b = 0.075 * (0.9 + 0.2 * rnd) * (1.0 + 0.16 * smoothstep(-a, a, u));
-    float r2 = u * u / (a * a) + v * v / (b * b);
-    if (r2 >= 1.0) continue;
-    float core = 1.0 - r2;
-    float fade = smoothstep(walk.z, walk.z + 1.2, at) * (1.0 - smoothstep(walk.w - 1.2, walk.w, at));
-    float depth = (0.026 + 0.013 * rnd) * fade;
-    // Height -depth*(1-r²)²: its derivative makes a rounded wall, not a stamped outline.
-    float dhdu = 4.0 * depth * core * u / (a * a);
-    float dhdv = 4.0 * depth * core * v / (b * b);
-    mark.xy += vec2(-dhdu - dhdv, dhdu - dhdv) * 0.70710678;
-    mark.z = max(mark.z, core * core * fade);
-  }
-  return mark;
-}
+${SAND_STEPS_GLSL}
 
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -318,9 +461,17 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   // Triplanar frame.
   triP = P; triDx = dFdx(P); triDy = dFdy(P);
   vec3 Ng = normalize(cross(triDx, triDy));   // the triangle's own normal
-  // Horizontal position along a face, for things that run along it.
-  float wx = abs(N.x), wz = abs(N.z);
-  float along = (wx * P.z - wz * P.x) / max(wx + wz, 1e-3);
+  // Where the low sand grid meets the submerged grid, neighboring vertices
+  // can turn the smooth normal underneath an otherwise upward-facing floor.
+  // The triangle's own slope is reliable on this exposed sandy foreshore.
+  if (abs(h) < 0.48 && carveM < 0.01 && vFoot >= 0.0 && D.b > 0.94 && Ng.y > 0.90) {
+    float agreement = smoothstep(0.72, 0.95, dot(N, Ng));
+    N = normalize(mix(Ng, N, agreement));
+    up = N.y;
+  }
+  // A fixed strike in map metres keeps joints and runoff from following the
+  // interpolated normal around every bump in a concave wall.
+  float along = dot(g, vec2(0.81, 0.59));
   // Where this point sits in the stack of beds, and how that changes across the pixel (for
   // explicit texture gradients: the reads below sit inside branches). The beds wander up
   // and down a little along the face, which the mesh (whose beds are a metre across) never
@@ -329,7 +480,8 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   float su = (bc - STRATA_Z0) / STRATA_SPAN;
   vec2 sdx = vec2(dFdx(su), 0.0), sdy = vec2(dFdy(su), 0.0);
   float fpz = max(abs(sdx.x), abs(sdy.x)) * STRATA_SPAN;   // pixel footprint up the stack (m)
-  float wallF = 1.0 - smoothstep(0.35, 0.72, abs(up));       // how much this is a face (not a floor or a ceiling)
+  bool fallenBlock = vFoot < 0.0;
+  float wallF = fallenBlock ? 0.0 : 1.0 - smoothstep(0.35, 0.72, abs(up));       // how much this is a face (not a floor or a ceiling)
   vec4 SA = vec4(0.0, 0.0, 1.0, 0.5), SB = vec4(0.0, 0.5, 0.0, 0.0);
 #ifndef SKIP_STRATA
   if (wallF > 0.01) {
@@ -443,71 +595,70 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
   // (v7: no longer painted. The plants on the ledges are real now, src/veg/scatter.js.)
   veg *= 1.0 - smoothstep(0.6, 2.5, carveM);   // nothing grows under an overhang
   veg *= smoothstep(5.0, 11.0, h + (n1 - 0.5) * 6.0);   // salt spray keeps the foot bare
-  veg *= 1.0 - 0.85 * sandZone * wallF * (1.0 - smoothstep(uBeachTop + 5.0, uBeachTop + 12.0, h));
+  // Spray and falling rock keep newly exposed lower ledges bare. The face
+  // strip's outward axis identifies rock even when a shelf points straight up.
+  float lowLedge = smoothstep(0.5, 0.9, length(vHorizon.yz)) * (1.0 - smoothstep(16.0, 32.0, h));
+  veg *= 1.0 - max(lowLedge, 0.85 * sandZone * wallF * (1.0 - smoothstep(uBeachTop + 5.0, uBeachTop + 12.0, h)));
   veg *= 1.0 - sand;
+  // A detached slab exposes the limestone even on its upward-facing fracture.
+  if (fallenBlock) {
+    sand = 0.0;
+    veg = 0.0;
+    tBanked = 0.0;
+    footDust *= 0.2;
+  }
   tSandW = sand;
   tVegW = veg;
 
   float sea = 1.0 - sandZone;
-  float notch = sea * (1.0 - smoothstep(4.5, 6.5, h + (n1 - 0.5) * 2.0));
-  // The dark band at the waterline: higher where the swell hits, ragged along its top.
-  float bandTop = 1.0 + 2.4 * tn(vec2(along * 0.045, 3.1)) + 1.4 * tn(vec2(along * 0.012, 7.7));
-  float ragged = (tfbm(vec2(along * 0.5, h * 1.3), 2.0, fp) - 0.5) * 1.1;
-  float algae = sea * (1.0 - smoothstep(bandTop - 0.25, bandTop + 0.25, h + ragged));
+  // The notch receives a range of long-term wave wash and salt spray.
+  float notch = sea * (1.0 - smoothstep(6.5, 11.0, h));
   float ochre = sandZone * smoothstep(uBeachTop, uBeachTop + 3.0, h) * (1.0 - smoothstep(uBeachTop + 9.0, uBeachTop + 16.0, h));
   float wet = smoothstep(1.1, 0.35, h) * sandZone;
   float detail = smoothstep(0.6, 0.15, fp);               // close-range layers fade out by here
-
-  // The north/right beach wall: salt-weathered bedding and pits at their physical
-  // scale. Fade by world position and height, so head turns never change its material.
-  float rightFoot = sandZone * (1.0 - smoothstep(14.0, 25.0, h))
-                  * (1.0 - smoothstep(0.6, 1.05, length((g - vec2(145.0, 274.0)) / vec2(60.0, 82.0))));
 
   Surf s = Surf(vec3(0.5), vec3(0.0), 0.85, 1.0);
 
   // ---------------------------------------------------------------- limestone
   if (veg < 0.999 && sand < 0.999) {
-    // Grey-white limestone, sampled at two scales with offset tiles so the 16 m tile does
-    // not repeat visibly across a 100 m face.
-    Surf a = triplanar(L_LIMESTONE, uTile[L_LIMESTONE], vec2(0.0));
-    Surf b = triplanar(L_LIMESTONE, uTile[L_LIMESTONE] * 2.7, vec2(0.37, 0.71));
-    mixSurf(a, b, smoothstep(0.35, 0.65, n2));
-    // The scan's network of fine dark cracks reads as marble: keep its relief and shading,
-    // pull its colour halfway to its own average.
-    a.color = mix(a.color, vec3(luma(a.color)) * uGain[L_LIMESTONE] / luma(uGain[L_LIMESTONE]), 0.35);
-    // Relief from the layered scan: its shading and normals, not its colour, except for the
-    // ochre stain low on the walls over the beach where its colour is the point.
-    if (detail > 0.0) {
-      Surf beds = triplanar(L_BEDS, uTile[L_BEDS], vec2(0.0));
-      float lb = luma(beds.color) / luma(uGain[L_BEDS] * lin(vec3(0.482, 0.322, 0.194)));
-      a.color *= mix(1.0, clamp(lb, 0.55, 1.35), 0.45 * detail);
-      a.dn += beds.dn * 0.7 * detail;
-      a.ao *= mix(1.0, beds.ao, 0.6 * detail);
-      a.color = mix(a.color, beds.color, ochre * 0.55);
-    }
+    setCliffFrame(Nt);
+    // Shift the carbonate scan between neighbouring outcrops. The matrix has
+    // less colour and normal contrast than polished, deeply veined marble.
+    Surf a = cliffScan(L_LIMESTONE, uTile[L_LIMESTONE], vec2(0.0));
+    vec3 matrixColor = uGain[L_LIMESTONE] * lin(vec3(0.578, 0.550, 0.513));
+    a.color = mix(matrixColor, a.color, 0.56);
+    a.dn *= 0.58;
 
-    // (v10) At arm's length: the layered scan at its own size (1.8 m), and the pitted grain of
-    // the rough rock scan, for the relief the face's big scans are too coarse to have there.
-    // The marble scan's crack network, which reads as marble up close, pulled further to grey.
-    float closeR = max(wallF, footDust) * max(smoothstep(0.02, 0.006, fp), rightFoot * smoothstep(0.14, 0.035, fp));
+    // The two-metre pore scan remains legible until several centimetres of rock
+    // fit inside a pixel. The same footprint applies on both sides of the cove.
+    float nearRock = fallenBlock ? 1.0 : max(wallF, footDust);
+    float closeR = nearRock * (1.0 - smoothstep(0.035, 0.14, fp));
 #ifdef SKIP_CLOSER
     closeR = 0.0;
 #endif
+    // One bedding scan at its measured 1.83 m scale. The broader beds and
+    // ledges come from the authored strata and the mesh. The coarse 5.5 m
+    // version of this same scan used to cast a second set of enlarged folds.
+    float bedLight = 1.0;
+    if (detail > 0.0) {
+      Surf beds = cliffScan(L_BEDS, uTile[L_BEDS], vec2(0.23, 0.57));
+      bedLight = luma(beds.color) / luma(uGain[L_BEDS] * lin(vec3(0.482, 0.322, 0.194)));
+      a.color *= mix(1.0, clamp(bedLight, 0.65, 1.30), 0.48 * detail);
+      a.dn += beds.dn * (0.53 + 0.19 * closeR) * detail;
+      a.ao *= mix(1.0, beds.ao, 0.57 * detail);
+      a.color *= mix(vec3(1.0), vec3(1.025, 0.985, 0.925), ochre * detail);
+    }
+
     if (closeR > 0.01) {
-      Surf fine = triplanar(L_BEDS, uTile[L_BEDS] / 3.0, vec2(0.23, 0.57));
-      Surf grain = triplanar(L_WET, mix(0.8, 1.6, rightFoot), vec2(0.61, 0.19));
-      float lf = luma(fine.color) / luma(uGain[L_BEDS] * lin(vec3(0.482, 0.322, 0.194)));
-      float lg = luma(grain.color) / luma(uGain[L_WET] * lin(vec3(0.271, 0.251, 0.215)));
-      a.color = mix(a.color, vec3(luma(a.color)) * uGain[L_LIMESTONE] / luma(uGain[L_LIMESTONE]), 0.5 * closeR);
-      // The worn toe is granular limestone; pull back the large marble-like
-      // crack colour while retaining the scanned pores, seams and relief.
-      a.color = mix(a.color, uGain[L_LIMESTONE] * lin(vec3(0.578, 0.550, 0.513)), 0.42 * rightFoot * closeR);
-      a.color *= mix(1.0, clamp(lf, 0.5, 1.4) * clamp(lg, 0.7, 1.25), 0.7 * closeR);
-      a.dn = mix(a.dn, a.dn * 0.5 + fine.dn * 1.1 + grain.dn * 1.2, closeR);
-      a.ao *= mix(1.0, fine.ao * grain.ao, 0.7 * closeR);
-      a.rough = mix(a.rough, 0.95, closeR * 0.5);
-      // Sand in the hollows at the foot: where the scans are darkest (the pits and seams).
-      float hollow = 1.0 - smoothstep(0.55, 1.0, lf * lg);
+      // The pore scan spans two metres throughout the wall. Varying tile
+      // width with position used to fold its coordinates across the north toe.
+      Surf grain = cliffScan(L_WET, uTile[L_WET], vec2(0.61, 0.19));
+      float grainLight = luma(grain.color) / luma(uGain[L_WET] * lin(vec3(0.271, 0.251, 0.215)));
+      a.color *= mix(1.0, clamp(grainLight, 0.70, 1.25), 0.62 * closeR);
+      a.dn += grain.dn * (1.02 * closeR);
+      a.ao *= mix(1.0, grain.ao, 0.61 * closeR);
+      a.rough = mix(a.rough, grain.rough, 0.40 * closeR);
+      float hollow = 1.0 - smoothstep(0.55, 1.0, bedLight * grainLight);
       a.color = mix(a.color, uSandAlb * 0.9, footDust * max(hollow, 0.35) * 0.8);
     }
 
@@ -557,41 +708,59 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     float dirt = n2 * 0.65 + streaky * 0.35;
     a.color = mix(a.color, a.color * vec3(0.56, 0.57, 0.58), smoothstep(0.55, 0.72, dirt) * 0.7 * wallF);
     a.color = mix(a.color, a.color * vec3(1.1, 1.0, 0.8), smoothstep(0.6, 0.74, n1 * 0.7 + (1.0 - streaky) * 0.3) * 0.8 * wallF);
-    // Joints: near-vertical cracks every several metres, each one only in some stretches of
-    // its height, a little darker and cut in.
-    if (detail > 0.0) {
-      float ju = along / 7.0 + 0.6 * tn(vec2(h * 0.05, 1.3));
-      float jc = floor(ju);
-      float jx = abs(fract(ju) - 0.2 - 0.6 * th12(vec2(jc, 5.1))) * 7.0;          // metres to the crack
-      float jon = smoothstep(0.45, 0.6, tn(vec2(jc * 3.7, h * 0.08)));
-      float jw = max(0.12, 1.2 * fp);
-      float joint = (1.0 - smoothstep(0.0, jw, jx)) * jon * wallF * detail;
-      a.color *= 1.0 - 0.45 * joint;
-      a.ao *= 1.0 - 0.4 * joint;
+    // Small joints intersect the beds on a fixed geological plane. Their shaded
+    // inner face is paired with a lit lip and vanishes below the pixel footprint.
+    if (detail > 0.01 && wallF > 0.05) {
+      vec2 strike = vec2(0.81, 0.59);
+      float plane = dot(g, strike) + h * 0.19;
+      float u = plane / 7.8;
+      float cell = floor(u);
+      float offset = 0.24 + 0.49 * th12(vec2(cell, 5.1));
+      float chip = tn(vec2(plane * 0.65, h * 1.25)) - 0.5;
+      float gap = (fract(u) - offset) * 7.8 + 0.18 * chip;
+      float portion = smoothstep(0.46, 0.70, tn(vec2(cell * 4.1, bc * 0.26)));
+      float width = 0.032 + 0.12 * portion;
+      float fade = portion * wallF * (1.0 - smoothstep(0.08, 0.32, fp));
+      float core = 1.0 - smoothstep(0.0, width + fp, abs(gap));
+      float edge = smoothstep(0.0, width, abs(gap)) * (1.0 - smoothstep(width, 3.0 * width + fp, abs(gap)));
+      vec3 axis = vec3(strike.x, 0.19, -strike.y);
+      a.dn -= (axis - N * dot(N, axis)) * sign(gap) * edge * fade * 0.45;
+      a.color *= 1.0 - 0.19 * core * fade;
+      a.ao *= 1.0 - 0.23 * core * fade;
     }
 #endif
-    // A dirty grey band along the foot of the walls on the beach, and under the overhangs
-    // the rock stained ochre and brown.
-    float foot = sandZone * (1.0 - smoothstep(uBeachTop + 3.0, uBeachTop + 9.0, h + (n1 - 0.5) * 3.0)) * wallF;
-    a.color = mix(a.color, a.color * vec3(0.66, 0.63, 0.58), foot * 0.6);
-    // Weathering belongs to the bed, including the uncarved gully between face
-    // strips. A carving-attribute threshold stamped orange polygon islands here.
-    float beachWall = sandZone * (1.0 - smoothstep(18.0, 30.0, h));
-    float gully = 1.0 - smoothstep(14.0, 30.0, length(g - vec2(114.0, 294.0)));
-    float under = beachWall * mix(0.38 + 0.62 * smoothstep(0.8, 5.0, carveM), 0.65, gully);
-    // Staining follows runoff and individual beds instead of filling the
-    // entire recess with one orange stripe. Fresh worn patches stay grey-beige.
-    float stain = 0.35 + 0.65 * smoothstep(0.32, 0.7, 0.55 * streaky + 0.3 * n2 + 0.15 * SA.a);
-    under *= mix(1.0, stain, rightFoot);
-    a.color = mix(a.color, a.color * vec3(1.02, 0.78, 0.52), under * 0.75);
-    // The wave-cut notch and the dark wet band at the waterline, from the wet rock scan.
-    if (notch > 0.0) {
-      Surf wr = triplanar(L_WET, uTile[L_WET], vec2(0.0));
-      // The notch is dark because it is a recess (the mesh carves it); its rock is only a
-      // little stained. The band the waves wet is dark olive-brown.
-      mixSurf(a, wr, max(notch * 0.35, algae));
-      a.color *= mix(vec3(1.0), vec3(0.8, 0.72, 0.52), algae);
-      a.rough = mix(a.rough, 0.35, algae);
+    // Salt-worn limestone retains a light carbonate matrix below the cliff.
+    // Iron follows isolated channels in sheltered rock and collects in recesses.
+    float beachWall = sandZone * (1.0 - smoothstep(19.0, 37.0, h));
+    float seep = smoothstep(0.54, 0.72, streaky * 0.38 + n2 * 0.42 + SA.a * 0.20);
+    float recess = smoothstep(0.4, 4.8, carveM);
+    vec3 chalk = vec3(1.045, 1.010, 0.918);
+    float mineralLight = luma(a.color);
+    a.color = mix(a.color, mineralLight * chalk * 1.13, 0.87 * beachWall);
+    a.color *= mix(vec3(1.0), vec3(0.86, 0.81, 0.72), seep * recess * beachWall);
+    // The prevailing swell comes from the southwest. Seaward ledges receive
+    // splash higher than sheltered faces, while fractured beds drain unevenly.
+    if (notch > 0.001) {
+      vec2 outMap = vec2(vHorizon.y, -vHorizon.z);
+      if (dot(outMap, outMap) < 0.25) outMap = vec2(N.x, -N.z);
+      float exposure = clamp(0.45 - 0.55 * dot(outMap, vec2(0.643, 0.766)), 0.0, 1.0);
+      float shelter = tn(g * 0.054 + vec2(6.2, 1.8));
+      float pockets = tn(vec2(along * 0.36, bc * 0.61) + 11.2);
+      float washTop = 0.65 + 2.65 * exposure + 1.45 * (shelter - 0.35);
+      float washH = h + 0.92 * (pockets - 0.5) + 0.28 * (SA.a - 0.5);
+      float damp = notch * (1.0 - smoothstep(washTop - 0.85, washTop + 1.2, washH));
+      float algae = damp * smoothstep(0.35, 0.68, 0.62 * pockets + 0.38 * n2)
+                  * (0.42 + 0.55 * (1.0 - exposure));
+      Surf wr = cliffScan(L_WET, uTile[L_WET], vec2(0.0));
+      a.dn = mix(a.dn, a.dn * 0.7 + wr.dn * 0.65, damp);
+      a.color *= mix(vec3(1.0), vec3(0.40, 0.49, 0.50), damp);
+      a.color = mix(a.color, wr.color * vec3(0.70, 0.98, 0.73), algae);
+      a.rough = mix(a.rough, mix(0.56, 0.38, pockets), damp);
+      float salt = smoothstep(washTop + 0.25, washTop + 1.35, washH)
+                 * (1.0 - smoothstep(washTop + 2.4, washTop + 4.6, washH));
+      salt *= notch * smoothstep(0.41, 0.70, 0.60 * shelter + 0.40 * pockets);
+      a.color = mix(a.color, vec3(0.52, 0.50, 0.44), salt * 0.53);
+      a.rough = mix(a.rough, 0.94, salt * 0.50);
     }
     s = a;
   }
@@ -640,45 +809,81 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     // drains to dark wet sand that dries out over a minute or so. Above the highest recent
     // swash it is damp for a while (the big waves of a set wet it) and then dry, with a
     // ragged line between.
-    float hs = h + (n1 - 0.5) * 0.35;
-    float top = uRunup * (1.3 + 0.25 * (n2 - 0.5));   // how high the big waves wet it
-    float firm = 1.0 - smoothstep(top - 0.2, top + 0.4, hs);
+    // Drainage is slower in fine carbonate deposits and faster on coarse shell sand.
+    // The mapped edge, film thickness and drying age come from the actual running sheets.
+    float hs = h + (n1 - 0.5) * 0.15;
+    float top = uRunup * (1.20 + 0.24 * (n2 - 0.5));
+    float firm = 1.0 - smoothstep(top - 0.16, top + 0.43, hs);
     float wetS = 0.0;
 #ifdef SKIP_SWASH
     if (false) {
 #else
-    if (h < uRunup * 1.6 + 0.3 && h > SW_RUNDOWN - 0.15 && sandZone > 0.0) {
+    if (h < uRunup * 1.85 + 0.4 && h > SW_RUNDOWN - 0.15 && sandZone > 0.0) {
 #endif
-      vec4 sm = swashMap(g);   // (swash-map.js)
-      float covered = smoothstep(0.0, 0.004, sm.x);
-      float dry = max(-sm.z, 0.0);
-      float soaked = exp(-dry / 30.0);
-      float damp = 0.55 * (1.0 - smoothstep(top - 0.15, top + 0.05, h + (tn(g * 0.6 + 3.0) - 0.5) * 0.09 + (tn(g * 2.3) - 0.5) * 0.04));
-      // Low on the beach the sand is below the water table where it meets the sea: always wet.
-      float table = 1.0 - smoothstep(0.1, 0.45, h);
-      wetS = max(max(covered, table), max(soaked * 0.95, damp));
-      tGloss = exp(-dry / 2.2) * (1.0 - covered);
+      vec4 sheet = swashMap(g);
+      float covered = smoothstep(-0.002, 0.004, sheet.x);
+      if (covered >= 1.0) {
+        wetS = 1.0;
+      } else {
+        float fines = 0.64 * tn(g * 0.092 + vec2(7.1, 4.2)) + 0.36 * tn(g * 0.43 - 5.8);
+        float pores = tn(g * 3.1 + vec2(11.2, 1.6));
+        float drains = mix(0.9, 4.8, clamp(0.7 * fines + 0.3 * pores, 0.0, 1.0));
+        vec2 deposit = vec2(0.0);
+        if (sheet.z >= 0.0) deposit = vec2(1.0);
+        else if (sheet.z > -60.0) deposit = sandPoreResponse(g, mix(19.0, 43.0, fines), drains);
+        wetS = max(max(covered, 1.0 - smoothstep(0.08, 0.58, h)), deposit.x);
+        // The neighbouring sheet contributes at most 0.55 to this maximum.
+        if (wetS < 0.55) {
+          vec2 downhill = vec2(N.x, -N.z);
+          downhill /= max(0.055, length(downhill));
+          vec4 below = swashMap(g + downhill * mix(0.38, 1.4, fines));
+          float belowAge = max(-below.z, 0.0);
+          float fringe = (1.0 - smoothstep(36.0, 60.0, belowAge)) * exp(-belowAge / 32.0);
+          wetS = max(wetS, 0.55 * fringe);
+        }
+        if (wetS < 0.64) {
+          // setSize <= 1.35. The largest prior runup is below 1.64 times
+          // uRunup, even with the strongest local wave and shore variations.
+          float sorting = fines - 0.5;
+          float lowest = 0.30 + 0.075 + sorting * 0.23;
+          float highest = max(0.30, 1.64 * uRunup) + 0.075 + sorting * 0.23;
+          if (h <= lowest - 0.15) wetS = 0.64;
+          else if (h < highest + 0.17) {
+            float upper = sandPriorReach(g) + 0.075 + sorting * 0.23;
+            float oldDamp = 1.0 - smoothstep(upper - 0.15, upper + 0.17, h);
+            wetS = max(wetS, 0.64 * oldDamp);
+          }
+        }
+        if (deposit.y > 0.0) {
+          float poreBreak = mix(0.42, 1.0, smoothstep(-0.06, 0.17, fines - 0.44 + (pores - 0.5) * 0.76));
+          tGloss = (1.0 - covered) * deposit.y * poreBreak;
+        }
+      }
     } else if (h < 0.0) wetS = 1.0;
     // (Single octaves of noise here: the sand covers most of the frame on the beach, and at
     // these scales the eye cannot tell them from fbm.)
     // Wind, weather and a few visitors disturb the dry surface without covering it in prints.
-    float trample = (1.0 - firm) * (0.38 + 0.27 * smoothstep(0.25, 0.7, 0.65 * tn(g * 0.07 + 5.3) + 0.35 * tn(g * 0.19 + 1.1)));
+    float trample = 0.0;
+    if (firm < 1.0)
+      trample = (1.0 - firm) * (0.38 + 0.27 * smoothstep(0.25, 0.7, 0.65 * tn(g * 0.07 + 5.3) + 0.35 * tn(g * 0.19 + 1.1)));
     Surf sd = Surf(uSandAlb, vec3(0.0), 0.92, 1.0);
-    // Tone: broad patches, drift lines of paler sand, and the pinkish grains of the
-    // foraminifera sorted into streaks. (v10: stronger, and in three colours, whiter, creamier
-    // and a dull grey-beige, so the beach is not one colour everywhere.)
-    float tone = (n2 - 0.5) * 0.16 + (tn(g * 0.31 + 1.7) - 0.5) * 0.12 + (tn(g * 0.045 + 9.0) - 0.5) * 0.16;
-    sd.color *= 1.0 + tone;
-    // (From noise already worked out.)
-    float cream = smoothstep(0.45, 0.75, n2), dull = smoothstep(0.52, 0.78, n1 * 0.6 + (1.0 - n2) * 0.4);
-    sd.color *= mix(vec3(1.0), vec3(1.03, 0.98, 0.9), cream * 0.8) * mix(vec3(1.0), vec3(0.9, 0.88, 0.86), dull * 0.7 * (1.0 - firm));
-    sd.color *= mix(vec3(1.0), vec3(1.035, 0.985, 0.95), smoothstep(0.55, 0.8, tn(vec2(g.x * 0.05, g.y * 0.2) + 8.0)));
-    // Coral grains change brightness and pore roughness at close range, while the broad tone
-    // above stays visible as that detail filters away into the distance.
-    float grainW = (1.0 - smoothstep(0.012, 0.055, fp)) * (1.0 - firm * 0.5);
+    // A raised backshore retains pale blown carbonate. Denser grains are left
+    // in swash-sorted lenses. Their long axis follows the surveyed shore.
+    float inlandM = max(-D.g, 0.0);
+    vec2 beachAxes = vec2(g.y + 0.18 * g.x, inlandM);
+    float longDeposit = tn(beachAxes * vec2(0.044, 0.115) + vec2(3.7, 15.2));
+    float channels = tn(beachAxes * vec2(0.16, 0.38) + vec2(7.4, 2.9) + longDeposit * 1.7);
+    float shellFraction = smoothstep(0.28, 0.76, 0.60 * longDeposit + 0.23 * n2 + 0.17 * channels);
+    float lag = smoothstep(0.37, 0.78, 0.63 * channels + 0.37 * (1.0 - longDeposit));
+    float backshore = smoothstep(5.0, 25.0, inlandM);
+    float mineral = lag * mix(0.84, 0.55, backshore);
+    float openBeach = smoothstep(2.5, 7.5, vFoot);
+    vec3 baseDeposit = mix(vec3(0.81, 0.77, 0.69), vec3(1.06, 1.055, 1.025), shellFraction);
+    baseDeposit *= mix(vec3(1.0), vec3(0.70, 0.66, 0.60), mineral);
+    sd.color *= mix(vec3(1.0), baseDeposit, openBeach);
+    float grainW = 1.0 - smoothstep(0.008, 0.04, fp);
     float grain = tn(g * 8.5 + 11.7);
-    sd.color *= 1.0 + (grain - 0.5) * 0.075 * grainW;
-    sd.rough = clamp(sd.rough + (grain - 0.5) * 0.09 * grainW, 0.75, 1.0);
+    sd.color *= 1.0 + (grain - 0.5) * 0.09 * grainW;
     // From further off, the aerial scan's variation in colour (its ripples are too small to
     // see from there; up close they came out half a metre apart, which the photos do not show).
     float farW = smoothstep(0.03, 0.12, fp);
@@ -698,16 +903,20 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
       // (The second sampling and the firm sand only where a pixel is small enough to tell:
       // from the trail above, one sampling of the trampled scan is all the eye gets.)
       float close = 1.0 - smoothstep(0.015, 0.03, fp);
-      Surf a = topLayer(L_SAND_DRY, uTile[L_SAND_DRY], vec2(1.0, 0.0), vec2(0.0), true);
+      Surf a = Surf(uSandAlb, vec3(0.0), 0.9, 1.0);
+      // On fully packed close sand the firm scan supplies all four values.
+      if (firm < 1.0 || close <= 0.0) {
+        a = topLayer(L_SAND_DRY, uTile[L_SAND_DRY], vec2(1.0, 0.0), vec2(0.0), true);
 #ifdef SKIP_SANDB
-      if (false) {
+        if (false) {
 #else
-      if (close > 0.0) {
+        if (close > 0.0) {
 #endif
-        Surf b = topLayer(L_SAND_DRY, uTile[L_SAND_DRY] * 1.37, vec2(0.8, 0.6), vec2(0.31, 0.77), true);
-        mixSurf(a, b, smoothstep(0.3, 0.7, tn(g * 0.33 + 2.0)) * close);
+          Surf b = topLayer(L_SAND_DRY, uTile[L_SAND_DRY] * 1.37, vec2(0.8, 0.6), vec2(0.31, 0.77), true);
+          mixSurf(a, b, smoothstep(0.3, 0.7, tn(g * 0.33 + 2.0)) * close);
+        }
+        a.dn *= mix(0.50, 0.90, trample);
       }
-      a.dn *= mix(0.50, 0.90, trample);
       if (firm > 0.001) {
         if (close > 0.0) {
           Surf fs = topLayer(L_SAND_FIRM, uTile[L_SAND_FIRM], vec2(0.6, -0.8), vec2(0.13, 0.4), true);
@@ -720,7 +929,13 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
           a.dn *= 1.0 - firm * 0.7;
         }
       }
-      sd.color *= mix(vec3(1.0), a.color / uSandAlb, nearW * 0.85);
+      // Preserve the contrast of the physical grain scan in linear light.
+      // Coarser dark fragments survive in sheltered deposits between the pale grains.
+      vec3 scanRatio = max(vec3(0.04), a.color / uSandAlb);
+      float scannedDark = 1.0 - smoothstep(0.57, 0.98, dot(scanRatio, vec3(0.22, 0.70, 0.08)));
+      float minerals = openBeach * grainW * scannedDark * mix(0.22, 0.48, lag);
+      scanRatio *= mix(vec3(1.0), vec3(0.62, 0.55, 0.49), minerals);
+      sd.color *= mix(vec3(1.0), scanRatio, nearW * 0.96);
       sd.dn = a.dn * nearW;
       sd.rough = mix(sd.rough, a.rough, nearW);
       sd.ao = mix(1.0, a.ao, nearW * 0.7);
@@ -734,46 +949,80 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     reliefW = 0.0;
 #endif
     if (reliefW > 0.0) {
-      // Deposited sand has interleaved hummocks and hollows, not uniformly round
-      // noise bumps. The elongated field sits above the existing geometric drifts.
+      // Metre-scale loose deposits are soft on the upper beach. Their
+      // physical relief already comes from the shared floor heightfield.
+      // The scan and these shallow hollows add the scale below that mesh.
       mat2 wind = mat2(0.83, -0.56, 0.56, 0.83);
       vec2 q = wind * g;
       vec3 l1 = tnd(q * vec2(0.65, 1.1) + vec2(2.1, 9.7));
       vec3 drift = tnd(q * vec2(0.23, 0.37) + vec2(7.3, 3.1));
-      float lumpA = mix(1.0, 0.18, firm) * mix(0.75, 1.0, trample);
-      vec2 slope = transpose(wind) * (l1.yz * vec2(0.65, 1.1)) * (0.10 * lumpA);
-      slope += transpose(wind) * (drift.yz * vec2(0.23, 0.37)) * (0.16 * lumpA);
-      float lumpH = ((l1.x - 0.5) * 0.10 + (drift.x - 0.5) * 0.16) * lumpA;
-      // Fine broken ridges: about 31 cm apart, centimetres high, interrupted by
-      // smoother deposits. The warp has analytic slopes, including its curved crests.
-      float rippleW = (1.0 - firm) * (1.0 - 0.55 * trample)
-                    * smoothstep(0.34, 0.68, drift.x);
-      float bend = q.x * 1.05 + drift.x * 4.0;
-      float phase = q.y * 20.0 + (drift.x - 0.5) * 4.5 + 1.4 * sin(bend);
-      vec2 phaseSlope = vec2(0.0, 20.0) + drift.yz * vec2(0.23, 0.37) * 4.5
-                     + 1.4 * cos(bend) * (vec2(1.05, 0.0) + drift.yz * vec2(0.23, 0.37) * 4.0);
-      // Filter the phase from explicit world derivatives (valid inside this branch).
-      vec2 phaseWorld = transpose(wind) * phaseSlope;
-      float phaseFoot = abs(dot(phaseWorld, vec2(triDx.x, -triDx.z)))
-                      + abs(dot(phaseWorld, vec2(triDy.x, -triDy.z)));
-      float rippleKeep = exp(-0.65 * phaseFoot * phaseFoot);
-      float rippleH = sin(phase) + 0.22 * pow(rippleKeep, 3.0) * sin(phase * 2.0);
-      float rippleSlope = cos(phase) + 0.44 * pow(rippleKeep, 3.0) * cos(phase * 2.0);
-      float rippleA = 0.018 * rippleW * rippleKeep;
-      slope += phaseWorld * (rippleA * rippleSlope);
-      lumpH += rippleH * rippleA;
-      sd.color *= 1.0 + (drift.x - 0.5) * 0.18 * (1.0 - firm);
-      // Occluded grain between ridges remains readable under the nearly overhead sun.
-      // The shade follows the same height profile; quieter deposits stay unmarked.
-      float trough = 0.5 - 0.5 * sin(phase);
-      sd.ao *= 1.0 - rippleW * rippleKeep * 0.20 * trough;
-      sd.color *= 1.0 - rippleW * rippleKeep * 0.16 * trough;
+      float loose = (1.0 - 0.85 * firm) * (1.0 - 0.36 * trample);
+      float hollow = max(0.0, 0.68 - l1.x);
+      float lumpH = loose * ((drift.x - 0.5) * 0.075 - 0.103 * hollow * hollow);
+      vec2 slope = loose * transpose(wind) * (l1.yz * vec2(0.65, 1.1) * (0.206 * hollow)
+                                     + drift.yz * vec2(0.23, 0.37) * 0.075);
+      float exposed = smoothstep(-0.08, 0.42, h) * (1.0 - smoothstep(2.3, 3.2, h));
+      if (exposed > 0.0) {
+        vec2 mapX = vec2(triDx.x, -triDx.z);
+        vec2 mapY = vec2(triDy.x, -triDy.z);
+        mat2 bedFrame = mat2(rippleAlong.x, rippleAcross.x, rippleAlong.y, rippleAcross.y);
+        vec2 bed = bedFrame * g;
+        vec2 bedX = bedFrame * mapX;
+        vec2 bedY = bedFrame * mapY;
+        vec3 waves = sandRipplePacket(bed, bedX, bedY, vec2(18.19, 31.73))
+                   + sandRipplePacket(bed, bedX, bedY, vec2(71.36, 52.40)) * 0.64;
+        float packetW = exposed * (0.43 + 0.57 * firm) * (1.0 - 0.39 * trample);
+        slope += packetW * (waves.y * rippleAlong + waves.z * rippleAcross);
+        lumpH += packetW * waves.x;
+        sd.color *= 1.0 + (drift.x - 0.5) * 0.16 * (1.0 - firm);
+        // A slightly finer, darker fraction settles in a trough. Its colour
+        // follows deposition while the actual normal supplies directional light.
+        sd.color *= 1.0 - min(0.055, max(0.0, -waves.x) * packetW * 6.0);
+      } else {
+        sd.color *= 1.0 + (drift.x - 0.5) * 0.16 * (1.0 - firm);
+      }
+      // Loose hollows and displaced lips are tens of centimetres across.
+      // Warping both by the *same* coarse deposits keeps their mass paired.
+      float contourW = loose * (1.0 - smoothstep(0.07, 0.24, fp));
+      if (contourW > 0.001) {
+        const vec2 scales = vec2(1.8, 3.05);
+        const vec2 warpA = vec2(0.93, -0.71);
+        const vec2 warpB = vec2(-0.68, 0.55);
+        vec2 grainBed = q * scales + warpA * l1.x + warpB * drift.x;
+        vec3 hollowCut = sandScoop(grainBed + vec2(3.71, 8.19));
+        vec3 leeFill = sandScoop(grainBed + vec2(3.30, 8.04));
+        float mass = 0.81 * leeFill.x - hollowCut.x;
+        vec2 dMass = 0.81 * leeFill.yz - hollowCut.yz;
+        vec2 dQ = dMass * scales
+                + dot(dMass, warpA) * l1.yz * vec2(0.65, 1.1)
+                + dot(dMass, warpB) * drift.yz * vec2(0.23, 0.37);
+        float cutDepth = contourW * 0.055;
+        slope += cutDepth * (transpose(wind) * dQ);
+        lumpH += cutDepth * mass;
+        float cavity = max(0.0, -mass);
+        // The sheltered pocket sees less sky. Its radius is about 14 cm.
+        // Integrating cosine-weighted sky above the lip gives r²/(r²+h²).
+        float wall = cutDepth * cavity / 0.14;
+        sd.ao /= 1.0 + wall * wall;
+
+        // Lighter carbonate is blown onto the lip. Coarser red-brown shell
+        // grit and dense mineral grains concentrate on the deflated floor.
+        // The dark grains follow the resolved scan, while unresolved grains
+        // average to the same areal fraction in the middle distance.
+        float scanGrain = luma(sd.color) / max(0.001, luma(uSandAlb));
+        float resolved = 1.0 - smoothstep(0.007, 0.03, fp);
+        float coarseGrain = 1.0 - smoothstep(0.65, 1.13, scanGrain);
+        float shelter = smoothstep(-0.09, 0.72, -mass);
+        float gritShare = contourW * shelter * (0.095 + 0.32 * mix(0.29, coarseGrain, resolved));
+        sd.color = mix(sd.color, uSandAlb * vec3(0.29, 0.16, 0.115), gritShare);
+        sd.rough = mix(sd.rough, 0.86, gritShare);
+      }
       // Small irregular clods and pores interrupt the ripple crests. They fade
       // before becoming subpixel speckles; millimetre grain comes from the scans.
       float microW = (1.0 - smoothstep(0.035, 0.10, fp)) * (1.0 - firm);
       vec3 grains = tnd(q * vec2(2.7, 4.6) + vec2(3.8, 7.1));
-      slope += transpose(wind) * (grains.yz * vec2(2.7, 4.6)) * (0.040 * microW);
-      lumpH += (grains.x - 0.5) * 0.018 * microW;
+      slope += transpose(wind) * (grains.yz * vec2(2.7, 4.6)) * (0.012 * microW);
+      lumpH += (grains.x - 0.5) * 0.012 * microW;
       sd.color *= 1.0 + (grains.x - 0.5) * 0.20 * microW;
       sd.ao *= 1.0 - 0.17 * (1.0 - grains.x) * microW;
       // Irregular centimetre hollows survive in the middle-distance material as
@@ -799,21 +1048,18 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
         sd.ao *= 1.0 - 0.16 * chip;
         slope += d * (0.30 * chip);
       }
-      float cav = 0.0;
-      // At arm's length the five walking lines have individual heel-sized hollows. Fade their
-      // relief as each print becomes smaller than a few pixels from the stairs.
-      float printW = (1.0 - smoothstep(0.06, 0.16, fp)) * mix(0.18, 1.0, 1.0 - firm);
-      vec3 tr = vec3(0.0);
-      if (printW > 0.0) {
-        tr = beachPrints(g);
-        cav = tr.z * printW;
-      }
-      slope *= reliefW * 2.0;
-      sd.dn += vec3(-slope.x, 0.0, slope.y) + vec3(tr.x, 0.0, tr.y) * printW * reliefW;
-      // In a print the sand is disturbed, a touch darker and duller, and the pit sees less sky;
-      // the pushed-up rims are fresh dry grains, a touch lighter.
-      sd.color *= (1.0 - 0.18 * cav) * (1.0 + lumpH * 1.5 * reliefW);
-      sd.ao *= 1.0 - 0.5 * cav;
+      float stepWeight=(1.0-smoothstep(.031,.096,fp))*smoothstep(.015,.12,h)*sand;
+      float depthW=mix(1.0,.60,firm)*(1.0-smoothstep(.67,1.0,wetS));
+      vec4 tr=beachPrints(g,P,fp,depthW);
+      float cav=smoothstep(.0004,.022,-tr.z)*stepWeight;
+      float pressed=smoothstep(.0008,.011,-tr.z)*stepWeight;
+      float rim=smoothstep(.001,.009,tr.z)*stepWeight;
+      slope*=reliefW*(1.0-.65*cav);
+      sd.dn+=vec3(-slope.x,0.0,slope.y)+vec3(tr.x,0.0,tr.y)*stepWeight;
+      sd.color*=(1.0-.21*cav-.22*pressed+.045*rim)*(1.0+lumpH*1.5*reliefW);
+      sd.rough=mix(sd.rough,.63,pressed*.42);
+      sd.ao*=1.0-.23*cav;
+      tFineShadow*=mix(1.0,tr.w,stepWeight);
       // The pits shade the sun too: grains and the pit's own rim throw tiny shadows the
       // relief is too coarse to cast. And trodden sand seen at a low angle shows more of the
       // shaded sides of its lumps than it does from above (from the clifftop, looking down at
@@ -822,6 +1068,29 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
       // kept alive to the lighting costs this shader a lot, whatever it does.)
       vec3 Vs = normalize(cameraPosition - P);
       sd.ao *= (1.0 - 0.3 * cav) * mix(1.0, 0.62 + 0.38 * smoothstep(0.06, 0.4, Vs.y), trample * reliefW);
+    }
+    // Millimetre-scale grains and the broken shell fraction, attached to map
+    // coordinates. The normal, pale flake and mineral colour share one bed.
+    float grainRead = (1.0 - smoothstep(0.005, 0.020, fp)) * (1.0 - 0.63 * firm);
+    float grainTextureSize = float(textureSize(uSurfColor, 0).x);
+    if (grainRead > 0.005 && grainTextureSize >= 1024.0) {
+      const mat2 bearing = mat2(0.8, -0.6, 0.6, 0.8);
+      vec2 grainSite = bearing * g / 0.36 + vec2(0.37 * n1, 0.49 * n2);
+      vec2 grainUV = (vec2(16.0) + 480.0 * fract(grainSite)) / grainTextureSize;
+      float k = 480.0 / (0.36 * grainTextureSize);
+      vec2 dx = k * bearing * vec2(triDx.x, -triDx.z);
+      vec2 dy = k * bearing * vec2(triDy.x, -triDy.z);
+      vec2 tile = vec2(512.0, 0.0) / grainTextureSize;
+      float grainTone = textureGrad(uSurfColor, vec3(grainUV, 4.0), dx, dy).a * 2.0 - 1.0;
+      vec2 slopes = vec2(textureGrad(uSurfColor, vec3(grainUV + tile, 4.0), dx, dy).a,
+                         textureGrad(uSurfColor, vec3(grainUV + tile.yx, 4.0), dx, dy).a) * 2.0 - 1.0;
+      float mineralType = textureGrad(uSurfColor, vec3(grainUV + tile + tile.yx, 4.0), dx, dy).a * 2.0 - 1.0;
+      float heavy = max(-mineralType, 0.0), flake = max(mineralType, 0.0);
+      float localShare = grainRead * mix(0.65, 1.0, lag);
+      sd.color *= 1.0 + localShare * (grainTone * 1.05 - vec3(0.10, 0.24, 0.30) * heavy + vec3(0.00, 0.04, 0.12) * flake);
+      vec2 grainSlope = transpose(bearing) * slopes;
+      sd.dn += vec3(-grainSlope.x, 0.0, grainSlope.y) * localShare * 0.70;
+      sd.rough = clamp(sd.rough + localShare * (0.045 * heavy - 0.12 * flake), 0.58, 1.0);
     }
     // Further off, where a print is smaller than a few pixels: trodden sand as a mottle of
     // slightly darker and lighter patches, so the beach still has a grain going into the distance.
@@ -868,9 +1137,39 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
     }
     // Wet sand: water in the pores, darker and a little more saturated.
     tWet = wetS * sand;
-    sd.color *= mix(vec3(1.0), uWetTint, wetS);
-    sd.rough = mix(sd.rough, 0.45, wetS);
+    // Pore water suppresses diffuse scattering before a continuous reflective skin forms.
+    vec3 wetTransmission = uWetTint * vec3(0.79, 0.77, 0.73);
+    sd.color *= mix(vec3(1.0), wetTransmission, wetS);
+    sd.rough = mix(sd.rough, mix(0.54, 0.27, tGloss), wetS);
+    sd.dn *= 1.0 - wetS * (0.25 + 0.48 * tGloss);
     mixSurf(s, sd, sand);
+  }
+
+  // Decimetre pockets of dark topsoil stay under roots. On the exposed cut,
+  // the smaller soil crumbs give way to a pale, broken limestone subsoil.
+  // World-vertical bedding crosses the face, while runoff cuts across it.
+  float verge = vWorldNormal.w * (1.0 - sand) * (1.0 - smoothstep(35.0, 65.0, distance(P,cameraPosition)));
+  if (verge > 0.006) {
+    vec2 fall = normalize(vec2(N.x, -N.z) + vec2(0.00001));
+    vec2 alongContour = vec2(-fall.y, fall.x);
+    float pocket = tn(g * 0.85 + 9.2) * 0.66 + tn(g * 2.40 + 16.7) * 0.34;
+    float broken = tn(g * 3.8 + vec2(5.6, 13.2));
+    float elevation = h + dot(g, vec2(0.06, -0.09)) + 0.32 * pocket;
+    float bedding = tn(vec2(dot(g,vec2(0.55,0.31)),elevation * 3.8)) * 0.64
+                  + tn(vec2(dot(g,vec2(-0.32,0.51)),elevation * 9.5)) * 0.36;
+    float stone = smoothstep(0.51, 0.72, bedding + 0.18 * (broken - 0.5) - 0.15 * (pocket - 0.5));
+    // The cut projects onto the same metric planes as the limestone. Retain
+    // albedo, shadow and normal detail coherently down to a walking pixel.
+    Surf mineral = triplanar(L_BEDS, 1.45, vec2(0.23,0.61));
+    float textureValue = clamp(luma(mineral.color) / 0.21, 0.30, 2.1);
+    vec3 earth = mix(vec3(0.115,0.064,0.031),vec3(0.225,0.155,0.083),pocket);
+    float ledge = smoothstep(0.35,0.68,stone) * (0.6 + 0.4 * broken);
+    vec3 ochre = mix(earth, vec3(0.33,0.265,0.177), ledge);
+    mineral.color = ochre * (0.56 + 0.68 * textureValue);
+    mineral.dn *= 0.64 + 0.30 * ledge;
+    mineral.rough = mix(0.93,0.79,stone);
+    mineral.ao = mix(0.86,1.0,mineral.ao);
+    mixSurf(s,mineral,verge);
   }
 
   tNormalW = normalize(N + s.dn * 0.9);
@@ -899,11 +1198,11 @@ vec3 terrainSurface(vec3 P, vec3 N, float fp) {
 
 // Replaces the colour chunk: work out the surface, keep the numbers for later chunks.
 export const TERRAIN_COLOR = /* glsl */ `
-  vec3 tN = normalize(vWorldNormal);
+  vec3 tN = normalize(vWorldNormal.xyz);
   float tFp = max(length(fwidth(vWorldPos)), 0.005);
   diffuseColor.rgb = terrainSurface(vWorldPos, tN, tFp);
   // Under the crowns: the sun gets through the gaps, and green through the leaves.
-  tShadow = groundShadow(vWorldPos, tN) * tFineShadow * (1.0 - 0.8 * tCanopy);
+  tShadow = min(cliffMeshSun(vWorldPos, tN), looseStoneSun(vWorldPos, tN)) * tFineShadow * (1.0 - 0.8 * tCanopy);
   // Cloud shadows only reach the island when the clear sky over it is small (main.js sets
   // this); by default the island sits in sun, as on the photo day.
 #ifdef TERRAIN_CLOUDS
@@ -915,6 +1214,17 @@ export const TERRAIN_COLOR = /* glsl */ `
 // here, late, from the final normal, so nothing has to be carried through the shader.
 export const TERRAIN_BOUNCE = /* glsl */ `
   reflectedLight.indirectDiffuse += groundBounce(vWorldPos, normalize((vec4(normal, 0.0) * viewMatrix).xyz)) * BRDF_Lambert(material.diffuseColor) * tAO;
+  // The shaded sand at a cliff foot sees limestone across part of its upper
+  // hemisphere. Sun on the open beach lights the recess, then the recess
+  // returns some of that light to the floor. Use the measured toe distance.
+  if (tSandW > 0.5 && vFoot < 7.99 && vWorldPos.y > 1.6) {
+    float d = max(vFoot, 0.0);
+    float wallView = 0.5 * (1.0 - d * inversesqrt(d * d + 36.0));
+    wallView *= 1.0 - smoothstep(5.5, 8.0, d);
+    vec3 openBeach = uSunIrr * max(uSunDirW.y, 0.0) * uBounceAlb[1];
+    vec3 wallExit = uBounceAlb[3] * (openBeach * 0.54 + uSkyUp * 0.85);
+    reflectedLight.indirectDiffuse += wallView * wallExit * BRDF_Lambert(material.diffuseColor) * tAO * tSandW;
+  }
   // Wet sand reflects the sky: a blurred sheen when damp, and a mirror when a film of water
   // still lies on it after the backwash (on the smooth surface: the water fills the dimples).
 #ifdef SKIP_GLOSS
@@ -923,7 +1233,7 @@ export const TERRAIN_BOUNCE = /* glsl */ `
   if ((tWet > 0.01 || tGloss > 0.01) && vWorldPos.y > -0.3) {
 #endif
     vec3 Vw = normalize(cameraPosition - vWorldPos);
-    vec3 Ns = normalize(vWorldNormal);
+    vec3 Ns = normalize(vWorldNormal.xyz);
     vec3 Nw = normalize(mix(tNormalW, Ns, tGloss));
     float NoVw = max(dot(Nw, Vw), 1e-3);
     float Fw = 0.02 + 0.98 * pow(1.0 - NoVw, 5.0);

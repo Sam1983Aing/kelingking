@@ -27,6 +27,8 @@
 //                      (src/sky/clouds.js); cloudDefines=LIGHT_STEPS:3,FINE_DIV:4.0 its shader's
 //                      step counts and shape constants, for timing (tools/cloud-bench.mjs)
 //   trail=0            no path (v6): the ground uncarved, no steps, rails or plants cleared for it
+//   boat=0             no jukung (v36, from the Turun landing page); boat=east,north[,heading] moors it elsewhere
+//   moor=0             no mooring post and stern line; moor=east,north stands the post elsewhere
 //   faceStep=0.55      spacing of the face strips' vertices near the headland (metres)
 //   vegDetail=1        (v7) how far the full plants reach before their lighter level (0: none)
 //   vegHide=near:grass,impostor   (v7) leave out plant meshes by the start of their names
@@ -38,6 +40,7 @@
 import * as THREE from 'three';
 import { defaultLayout } from './terrain/layout.js';
 import { createTerrain, sample } from './terrain/terrain-mesh.js';
+import { createFarLand } from './terrain/far-land.js';
 import { createWater } from './water/water.js';
 import { createAtmosphere } from './sky/atmosphere.js';
 import { createSkyDome } from './sky/sky-dome.js';
@@ -45,16 +48,25 @@ import { createClouds } from './sky/clouds.js';
 import { PHOTO_DAY, PHOTO_HOUR, sunAtHour } from './sky/sun.js';
 import { TIME_OF_DAY, lightingPreset } from './sky/time-of-day.js';
 import { createGrade } from './post/grade.js';
+import { createCliffShadow } from './terrain/cliff-shadow.js';
+import { createStrandline } from './terrain/strandline.js';
 import { createSunShadow } from './terrain/sun-shadow.js';
 import { loadSurfaceTextures } from './terrain/surface-textures.js';
 import { createVegetation } from './veg/plants.js';
 import { SPECIES } from './veg/scatter.js';
 import { createTrail } from './trail/trail.js';
+import { createCoastalFlight } from './life/coastal-flight.js';
+import { createRailSwallow } from './life/rail-swallow.js';
+import { createButterflies } from './life/butterflies.js';
+import { attachPerchShadows } from './life/butterfly-shadow.js';
+import { createJukung } from './boat/jukung.js';
 import { decodeBake } from './terrain/bake-format.js';
 
 // Where the assets are (v11): next to the page, or, in the standalone build, on the CDN it sets
 // in globalThis.__klAssets ({ textures, bake }).
-export const ASSETS = globalThis.__klAssets ?? { textures: 'assets/textures/', bake: 'assets/terrain/terrain-1024.bin' };
+// (v36: heroPalm, heroLeaf: the sand the postcard falls onto, with no shadows in it, and the
+// palm leaf's cut-out, both Sam's pictures from the Turun landing page, assets/hero/CREDITS.md.)
+export const ASSETS = { textures: 'assets/textures/', bake: 'assets/terrain/terrain-1024.bin', heroPalm: 'assets/hero/sand-clean.webp', heroLeaf: 'assets/hero/palm-leaf.webp', ...globalThis.__klAssets };
 
 // capture: a still for the tools (pixel ratio 1, 2048 terrain, the drawing buffer kept for
 // screenshots). keepBuffer: keep the drawing buffer without the rest (recording the scroll).
@@ -171,6 +183,13 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     atmosphere.setWhiteBalanceSun(new THREE.Vector3(Math.cos(pe) * Math.sin(pa), Math.sin(pe), -Math.cos(pe) * Math.cos(pa)));
     sun.position.set(t.x + d * Math.cos(el) * Math.sin(az), d * Math.sin(el), t.z - d * Math.cos(el) * Math.cos(az));
     atmosphere.setSun(sun.position.clone().sub(t));
+    const skyMaterial = skyDome.material;
+    const useCoastalLight = atmosphere.lowSunWeight() > 0;
+    if (useCoastalLight !== Boolean(skyMaterial.defines.COASTAL_LIGHT)) {
+      if (useCoastalLight) skyMaterial.defines.COASTAL_LIGHT = 1;
+      else delete skyMaterial.defines.COASTAL_LIGHT;
+      skyMaterial.needsUpdate = true;
+    }
     relight();
     shadowDirty = true;
   }
@@ -194,7 +213,16 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   water.spray.uniforms.uSprayDebug.value = +(params.get('sprayDebug') || 0);
 
   const terrain = createTerrain(lightUniforms, grade.uniforms);
+  const cliffShadow = createCliffShadow(renderer);
+  terrain.uniforms.uCliffDepth = { value: cliffShadow.depth };
+  terrain.uniforms.uCliffShadowMatrix = { value: cliffShadow.matrix };
+  terrain.uniforms.uRockfallDepth = { value: cliffShadow.loose.depth };
+  terrain.uniforms.uRockfallMatrix = { value: cliffShadow.loose.matrix };
   scene.add(terrain.mesh);
+  const farLand = createFarLand(lightUniforms, grade.uniforms, terrain.uniforms);
+  terrain.mesh.add(farLand.mesh);
+  const strandline = createStrandline(lightUniforms, grade.uniforms, cliffShadow);
+  terrain.mesh.add(strandline.group);
   if (params.get('bounce') === '0') terrain.uniforms.uBounceAlb.value.forEach((v) => v.set(0, 0, 0));
   // Cloud shadows on the island only when clouds can get over it (the ground shader leaves
   // them out otherwise; it is the most expensive shader on screen). Clouds start at the clear
@@ -217,12 +245,33 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   let texturesReady = false;
   let plants = null, plantsReady = false;
   const hidden = new Set((params.get('hide') || '').split(','));
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const flight = createCoastalFlight({ ...lightUniforms, ...grade.uniforms });
+  flight.group.visible = !hidden.has('life');
+  scene.add(flight.group);
+  const railSwallow = createRailSwallow();
+  scene.add(railSwallow.group);
+  let butterflies = null;
+  // The heightfield and the grown leaf meshes finish asynchronously, in either order.
+  function placeButterflies() {
+    if (butterflies) {
+      scene.remove(butterflies.group);
+      butterflies.dispose();
+      butterflies = null;
+    }
+    if (!hf?.trail || !plants || hidden.has('life') || hidden.has('plants')) return;
+    butterflies = attachPerchShadows(createButterflies(hf, plants), hf, plants);
+    scene.add(butterflies.group);
+  }
+
   createVegetation(renderer, { ...lightUniforms, ...grade.uniforms }, { detailScale: +(params.get('vegDetail') ?? 1), hideParts: (params.get('vegHide') || '').split(',').filter(Boolean) })
     .then((p) => {
       plants = p;
       plants.group.visible = !hidden.has('plants');
       scene.add(plants.group);
       if (hf) plants.setInstances(hf.plants);
+      placeButterflies();
+      farLand.setVegetation(plants);
       plantsReady = true;
       emit('plants', plants);
       checkLoaded();
@@ -243,6 +292,11 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   trail.uniforms.uClayT.value = state.clay ? 1 : 0;
   let trailReady = false;
   trail.ready.then(() => { trailReady = true; emit('trail'); checkLoaded(); });
+  // The jukung at anchor off the beach (src/boat/, from the Turun landing page, v36), lit the
+  // same way and afloat on the sea's own waves, with its mooring post and stern line.
+  const boat = params.get('boat') === '0' ? null : createJukung({ renderer, water, lightUniforms, gradeUniforms: grade.uniforms,
+    shared: { uExtent: terrain.uniforms.uExtent, uSunShadow: water.uniforms.uSunShadow }, place: params.get('boat'), mooring: params.get('moor') });
+  if (boat) scene.add(boat.group);
   for (const name of hidden) {
     if (name === 'trail') trail.group.visible = false;
     if (name === 'terrain') terrain.mesh.visible = false;
@@ -306,6 +360,8 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     if (data.id !== genId) return;
     hf = data;
     terrain.update(hf);
+    farLand.update(hf, layout);
+    strandline.update(hf, layout.beach, water.uniforms.uRunup.value);
     const tex = new THREE.DataTexture(hf.water, hf.N, hf.N, THREE.RGBAFormat, THREE.HalfFloatType);
     tex.minFilter = THREE.LinearFilter;
     tex.magFilter = THREE.LinearFilter;
@@ -326,7 +382,11 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     terrain.setData(tex, hf.extent, layout.beach.top);
     if (params.has('lab')) hf.plants = labPlants(hf);
     plants?.setInstances(hf.plants);
-    trail.update(hf.trail);
+    trail.update(hf.trail, hf);
+    flight.setTerrain(hf);
+    railSwallow.reset(hf);
+    if (hidden.has('life') || hidden.has('trail')) railSwallow.group.visible = false;
+    placeButterflies();
     shadowDirty = true;
     loadedFrames = 0;
     emit('terrain', hf);
@@ -403,8 +463,16 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   // bench in capture.mjs times this.
   function renderFrame() {
     // The plants near the camera are picked for where it is now (near.js).
-    if (plants) plants.update(hf?.extent, camera, simTime);
+    const stillWildlife = motionPreference.matches;
+    // Resting insects follow the wind-deformed leaf. Hold that same wind pose for
+    // reduced motion so all six feet keep contact while the animal stays still.
+    if (plants) plants.update(hf?.extent, camera, stillWildlife ? 0 : simTime);
+    if (flight.group.visible && hf) flight.update(simTime, stillWildlife);
+    if (railSwallow.group.visible && hf) railSwallow.update(simTime, camera, stillWildlife);
+    butterflies?.update(simTime, camera, stillWildlife);
     trail.cullLashings(camera);
+    boat?.update(simTime, camera, hf);
+    strandline.cull(camera, renderer.domElement.height);
     atmosphere.update(camera);
     if (sky.visible && skyDome.material.uniforms.uHasClouds.value && skyInView()) clouds.render(simTime, camera);
     renderer.render(scene, camera);
@@ -426,7 +494,9 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     if (plants) plants.uniforms.uSunShadow.value = water.uniforms.uSunShadow.value;
     if (shadowDirty && hf) {
       shadowDirty = false;
+      cliffShadow.update(terrain.mesh.geometry, water.uniforms.uSunDir.value);
       water.uniforms.uSunShadow.value = sunShadow.bake(water.uniforms.uData.value, hf.extent, water.uniforms.uSunDir.value, hf.N);
+      atmosphere.setCoastShadow(water.uniforms.uData.value, sunShadow.texture, hf.extent);
     }
   }
   function frame(dt, beforeRender) {
@@ -438,9 +508,11 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   }
 
   return {
-    THREE, params, state, layout, renderer, scene, camera, terrain, water, trail, sky, skyDome, atmosphere, grade, clouds, sunShadow,
+    THREE, params, state, layout, renderer, scene, camera, terrain, farLand, water, trail, boat, sky, skyDome, atmosphere, grade, clouds, sunShadow,
     timeCtl, governor, hidden, on, groundAt, setPose, setSize, renderFrame, frame, advance, placeSun, relight, regenerate,
     regenerateSoon, terrainCloudShadows,
+    flight, railSwallow,
+    get butterflies() { return butterflies; },
     get plants() { return plants; },
     get hf() { return hf; },
     get simTime() { return simTime; },

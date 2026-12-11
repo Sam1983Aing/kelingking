@@ -284,6 +284,7 @@ Surf surfAt(vec2 p, vec4 d) {
 // White water at the rock where the foam simulation does not reach: a band at the foot that
 // pulses with the swell, wider where the rock faces it.
 float rockFoamBand(vec2 p, vec4 d, vec4 c) {
+  if (c.r >= 110.0 || c.a <= 0.0) return 0.0;
   float pulse = exp(-pow(fract(uTime / uPeriod + vnoise(p * 0.02) * 1.3) - 0.15, 2.0) / 0.06);
   float exposed = c.g;
   float width = 4.0 + 26.0 * exposed + 10.0 * vnoise(p * 0.04);
@@ -334,6 +335,21 @@ float cells4(vec2 p, float t) {
   }
   return f2 - f1;
 }
+
+// Tear a layer of foam into bubbles. Coordinates are in large-cell widths.
+uniform sampler2D uBubbleAtlas;
+float tornFoam(vec2 q, float footprint, float mass) {
+  if (footprint >= 0.60) return mass * mass;
+  // Break up the boundary of each raft with filtered coarse and fine bubble walls.
+  vec2 drift = vec2(vnoise(q * 0.19 + uTime * 0.036), vnoise(q * 0.19 + 6.7 - uTime * 0.029));
+  vec4 bubble = texture(uBubbleAtlas, (q + drift * 1.47) / 32.0);
+  float lattice = max(bubble.r, bubble.g * (1.0 - 0.44 * smoothstep(0.08, 0.27, footprint)));
+  float density = 0.54 * lattice + 0.64 * bubble.b + 0.08 * bubble.a;
+  float level = 0.89 * density + 1.28 * mass - 1.0;
+  float aa = clamp(fwidth(level), 0.036, 0.19);
+  return mix(smoothstep(-aa, aa, level), mass * mass, smoothstep(0.22, 0.60, footprint));
+}
+
 float caustics(vec2 p, float t) {
   float a = 1.0 - smoothstep(0.0, 0.14, cells(p * 0.9, t * 0.9));
   float b = 1.0 - smoothstep(0.0, 0.16, cells(p * 1.3 + 7.3, -t * 0.7));
@@ -511,12 +527,20 @@ Under underLight(vec2 p, vec4 d, vec3 world, vec3 N, vec3 V, float fp, float sha
   // into clouds with billowing edges, thicker in their middles.
   float plume = 0.0;
   if (d.a > 0.001) {
-    vec2 pq = p * 0.0055 + vec2(uTime * 0.0006, -uTime * 0.0004);
-    vec2 pw = vec2(fbm3(pq * 1.7 + 3.3), fbm3(pq * 1.7 + 8.1));
-    float pBig = fbm3(pq + pw * 1.4);
-    float pFine = fbm3(p * 0.045 + pw * 3.0 + uTime * 0.003);
-    float pEdge = d.a * 1.15 + (pBig - 0.5) * 1.1 + (pFine - 0.5) * 0.35 - 0.12;
-    plume = uMurk * smoothstep(0.25, 0.75, pEdge) * (0.55 + 0.6 * pBig);
+    // Look through the rippled surface to suspended material in the upper water column.
+    // Larger fronts wrap around the island and stretch along the nearshore current.
+    vec2 sampleP = mix(p, bedP, min(0.7, 3.5 / max(depth0, 1.0)));
+    const mat2 current = mat2(0.80, 0.60, -0.60, 0.80);
+    vec2 q = current * (sampleP - vec2(-0.11, 0.07) * uTime);
+    vec2 warp = vec2(vnoise(q * 0.018 + 3.3), vnoise(q * 0.011 + 8.1)) - 0.5;
+    vec2 tide = q + 31.0 * warp;
+    float billow = fbm3(tide * vec2(0.023, 0.044));
+    float fringe = vnoise(tide * vec2(0.072, 0.183) + 4.5);
+    float front = d.a * 0.86 + 0.68 * (billow - 0.5) + 0.16 * (fringe - 0.5);
+    float lobes = smoothstep(0.20, 0.61, front);
+    // Silt settles away from the shelf. The suspended rim catches light at the inland edge.
+    float shelf = 1.0 - smoothstep(12.0, 39.0, depth0);
+    plume = uMurk * lobes * mix(0.26, 1.0, shelf) * mix(0.16, 0.54, smoothstep(0.28, 0.74, billow));
   }
   // Coarse sand churned up in the surf (beige: the grains absorb some blue) and the fine
   // silt of the plumes (white: it only scatters).
@@ -538,7 +562,13 @@ Under underLight(vec2 p, vec4 d, vec3 world, vec3 N, vec3 V, float fp, float sha
 
   // Reef and weed: along the foot of the rock, and patches on the sand in the bays.
   float reef = (1.0 - bd.b) * smoothstep(40.0, 2.0, bd.g) * 0.85;
-  if (depth > 3.0 && depth < 22.0) reef = max(reef, smoothstep(0.52, 0.7, fbm3(bedP * 0.018 + 4.0)) * smoothstep(3.0, 9.0, depth) * smoothstep(22.0, 12.0, depth));
+  if (depth > 2.0 && depth < 25.0) {
+    vec2 bed = bedP + 8.5 * vec2(vnoise(bedP * 0.044 + 4.8), vnoise(bedP * 0.035 + 9.1));
+    float ledge = 0.61 * vnoise(bed * 0.045 + 4.0) + 0.25 * vnoise(bed * 0.114 + 7.7)
+                + 0.14 * vnoise(bed * 0.36 + 2.8);
+    float reefZone = smoothstep(2.0, 5.8, depth) * (1.0 - smoothstep(14.0, 25.0, depth));
+    reef = max(reef, smoothstep(0.48, 0.66, ledge) * reefZone * 0.72);
+  }
   vec3 bedAlbedo = mix(uSandAlbedo, uReefAlbedo, reef);
   float causFade = exp(-depth / 4.0) * (1.0 - reef * 0.6) * smoothstep(0.5, 0.08, fp) * (1.0 - clamp(sed * 3.0, 0.0, 1.0));
   float caus = causFade > 0.01 ? mix(1.0, 0.85 + 0.4 * caustics(bedP, uTime * 1.3), causFade) : 1.0;
@@ -574,18 +604,81 @@ uniform float uReflSpread;   // scale on the unresolved slope spread used for th
 uniform float uWaveMask;     // what a facet that would reflect below the horizon sees, as a share of the horizon sky
 // The open sea at this pixel: mean slope (xy), the spread of slopes too small to see here
 // (z, from the mipmaps: mean of the squares minus square of the mean), whitecap foam (w).
-vec4 oceanSurface(vec2 p, vec4 sw) {
+vec4 oceanSurface(vec2 p, vec4 sw, float waterDepth) {
   vec4 b0 = texture(uOceanB[0], p / uOceanL.x);
   vec4 b1 = texture(uOceanB[1], p / uOceanL.y);
   vec4 b2 = texture(uOceanB[2], p / uOceanL.z);
   vec4 b3 = texture(uOceanB[3], p / uOceanL.w);
+  // Wind roughens long patches parallel to its fetch, with narrow calmer lanes between them.
+  // Their motion is slow compared with the capillary crests carried through each patch.
+  vec2 fetch = (p - uGust.yz * uTime) * uGust.x;
+  vec2 lane = vec2(dot(fetch, vec2(-0.89, 0.45)), dot(fetch, vec2(-0.45, -0.89)));
+  float shelter = vnoise(lane * vec2(0.93, 2.06) + 7.7) * 0.65
+                + vnoise(lane * vec2(2.03, 4.64) + 3.2) * 0.35;
+  float offshore = smoothstep(3.0, 18.0, waterDepth) * sw.x * uGust.w;
+  float ruffle = mix(1.0, mix(0.68, 1.20, smoothstep(0.26, 0.70, shelter)), offshore);
+  sw.zw *= ruffle;
+  sw.x *= mix(1.0, 1.20, offshore);
   vec2 s = sw.x * b0.xy + sw.y * b1.xy + sw.z * b2.xy + sw.w * b3.xy;
   float v = sw.x * sw.x * max(b0.z - dot(b0.xy, b0.xy), 0.0)
           + sw.y * sw.y * max(b1.z - dot(b1.xy, b1.xy), 0.0)
           + sw.z * sw.z * max(b2.z - dot(b2.xy, b2.xy), 0.0)
           + sw.w * sw.w * (max(b3.z - dot(b3.xy, b3.xy), 0.0) + uOceanTail);
-  float foam = max(b1.w * smoothstep(0.5, 1.0, sw.y), b2.w * 0.5 * smoothstep(0.6, 1.1, sw.z)) + b0.w * sw.x * 0.5;
+  float breaking = max(b1.w * smoothstep(0.5, 1.0, sw.y), b2.w * 0.43 * smoothstep(0.6, 1.1, sw.z));
+  float chop = smoothstep(0.29, 0.65, shelter) * smoothstep(3.8, 14.0, waterDepth);
+  float foam = (breaking * 0.93 + b0.w * sw.x * 0.21) * mix(0.08, 0.90, chop);
+  // A crossing set of wind waves. Each FFT texel stores slope and slope-squared,
+  // so mip filtering averages individual Fourier modes across the pixel footprint.
+  // Rotate the gradients back into east/north before adding the two wave trains.
+  const mat2 crossWind = mat2(0.78, 0.626, -0.626, 0.78);
+  // A slow cross-current bends the short-wave trains across the fetch.
+  // Its gradient rotates the FFT slopes back into the surface coordinates.
+  vec2 s1 = vec2(0.071, 0.047), s2 = vec2(-0.044, 0.115);
+  vec2 phase = vec2(dot(p, s1), dot(p, s2)) + uTime * vec2(0.075, -0.051);
+  vec2 drift = vec2(2.9, 1.45);
+  vec2 windCoord = crossWind * p + drift * sin(phase);
+  vec2 deriv = drift * cos(phase);
+  mat2 localWind = crossWind + mat2(deriv.x * s1.x, deriv.y * s2.x,
+                                   deriv.x * s1.y, deriv.y * s2.y);
+  vec4 shortBand = texture(uOceanB[3], windCoord / (uOceanL.w * 1.6) + vec2(0.29, 0.41));
+  vec4 longBand = texture(uOceanB[1], windCoord / (uOceanL.y * 0.62) + vec2(0.63, 0.21));
+  float windWater = smoothstep(0.10, 0.92, waterDepth) * smoothstep(0.05, 0.80, sw.z);
+  vec2 gains = vec2(2.10 * ruffle, 1.14 * mix(1.0, ruffle, 0.6)) * windWater;
+  s += transpose(localWind) * (shortBand.xy * gains.x + longBand.xy * gains.y);
+  vec2 missing = max(vec2(shortBand.z - dot(shortBand.xy, shortBand.xy),
+                          longBand.z - dot(longBand.xy, longBand.xy)), vec2(0.0));
+  float localPower = 0.5 * (dot(localWind[0], localWind[0]) + dot(localWind[1], localWind[1]));
+  v += localPower * dot(gains * gains, missing);
   return vec4(s, v, foam);
+}
+
+// Forward-scattered sunlight travels a shorter optical path through a steep crest.
+// Keep the local bed and sediment contribution in the face as the path thins.
+vec3 litWaveBody(vec3 body, vec3 N, vec3 V, float height, float skin, float shadow) {
+  vec3 L = uSunDir;
+  float forward = max(-dot(V.xz, L.xz) / max(length(V.xz) * length(L.xz), 0.001), 0.0);
+  float crest = smoothstep(-0.15, 1.45, height);
+  float oblique = clamp(1.0 - N.y, 0.0, 1.0);
+  float thin = max(skin, smoothstep(0.44, 1.38, height));
+  float path = mix(4.6, 0.34, thin) / max(0.5 + 0.5 * N.y, 0.35);
+  vec3 transmission = exp(-vec3(0.94, 0.18, 0.36) * path);
+  float light = (0.30 + 0.48 * max(L.y, 0.0) + 0.50 * forward * forward)
+              * (0.34 + 1.0 * oblique + 0.42 * crest);
+  vec3 scatter = (uSunIrr * shadow + uSkyIrr * 0.17)
+               * vec3(0.018, 0.065, 0.068) * transmission * light * thin * thin;
+  return body * mix(vec3(0.53, 0.65, 0.77), vec3(0.70, 0.81, 0.88), thin) + scatter;
+}
+
+// The sun's resolved core, near halo and broad sheen have different angular widths.
+// Convolve each lobe with the missing slope variance and preserve its integrated energy.
+float sunGlitter(vec3 N, vec3 V, vec3 L, float variance) {
+  float alignment = clamp(dot(reflect(-V, N), L), 0.0, 1.0);
+  const vec3 powers = vec3(12.0, 90.0, 1400.0);
+  vec3 filterGain = 1.0 / (1.0 + powers * 0.45 * max(variance, 0.0));
+  vec3 lobes = pow(vec3(alignment), powers * filterGain) * filterGain;
+  float face = smoothstep(0.0, 0.12, dot(N, L)) * smoothstep(0.0, 0.08, dot(N, V));
+  float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+  return face * mix(0.085, 0.25, fresnel) * dot(lobes, vec3(0.06, 1.2, 40.0));
 }
 
 // Reflection of a surface whose waves are partly smaller than the pixel: the pixel sees many
@@ -595,14 +688,17 @@ vec4 oceanSurface(vec2 p, vec4 sw) {
 // are seen more and reflect higher sky; ones that would reflect below the horizon see other
 // waves. Tilted in N0's own tangent plane, so it works on a wave's face as on flat sea.
 void roughReflect(vec3 N0, vec3 V, float sub, out float F, out vec3 refl) {
+  // At grazing angles the normal map can tilt the mean facet away from the eye.
+  // Bend it to the visible tangent so the four-sample distribution stays populated.
+  float visible = dot(N0, V);
+  N0 = normalize(N0 + V * max(0.055 - visible, 0.0));
   float NoV = max(dot(N0, V), 1e-3);
   if (sub < 0.015) {
     F = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
     vec3 Rd = reflect(-V, N0);
-    // Match the rough branch as its slope spread fades: below-horizon facets see
-    // masked neighbouring water, not the sky mirrored upward.
+    // Fold a wave-back ray into the sky and retain neighbouring-wave occlusion.
     float seen = smoothstep(-0.05, 0.03, Rd.y);
-    Rd.y = max(Rd.y, 0.01);
+    Rd.y = abs(Rd.y) + 0.002;
     refl = skyRadiance(Rd) * mix(uWaveMask, 1.0, seen);
     return;
   }
@@ -621,8 +717,8 @@ void roughReflect(vec3 N0, vec3 V, float sub, out float F, out vec3 refl) {
     float f = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
     vec3 rd = reflect(-V, n);
     float seen = smoothstep(-0.05, 0.03, rd.y);
-    rd.y = max(rd.y, 0.01);
-    vec3 l = mix(skyRadiance(vec3(rd.x, 0.02, rd.z)) * uWaveMask, skyRadiance(rd), seen);
+    rd.y = abs(rd.y) + 0.002;
+    vec3 l = skyRadiance(rd) * mix(uWaveMask, 1.0, seen);
     wsum += w; fsum += w * f; lsum += w * f * l;
   }
   F = fsum / max(wsum, 1e-4);
@@ -630,9 +726,48 @@ void roughReflect(vec3 N0, vec3 V, float sub, out float F, out vec3 refl) {
 }
 `;
 
+const CREST_FOAM_GLSL = /* glsl */ `
+// Air trapped at the rolling crest collects in clots a hand across. The pattern
+// follows the same wave phase as the fold and handoff to the shoreward bore.
+float crestAir(Surf s, float beach) {
+  float reach = 1.0 - smoothstep(0.044, 0.108, abs(s.vph + 0.004));
+  return beach * (1.0 - s.sheet) * reach * smoothstep(0.61, 1.18, s.hRaw)
+       * smoothstep(0.09, 0.35, s.tau) * (1.0 - smoothstep(0.84, 1.12, s.tau));
+}
+vec2 crestFrame(vec2 p, Surf s) {
+  float phase = s.vph * s.L;
+  vec2 ridge = p - offshoreAt(p) * phase;
+  return vec2(dot(ridge, vec2(0.33, 0.944)), 0.58 * phase + 0.83 * s.hRaw - 1.05 * s.tau);
+}
+// Cubic value noise and its two spatial derivatives share the four corner samples.
+vec3 foamNoiseGradient(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 du = 6.0 * f * (1.0 - f);
+  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0));
+  float value = mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  return vec3(value, du.x * mix(b - a, d - c, u.y), du.y * mix(c - a, d - b, u.x));
+}
+vec3 rollingClot(vec2 q) {
+  const vec2 largeScale = vec2(5.8, 3.4), knotScale = vec2(16.0, 8.6);
+  const vec2 bend = vec2(1.7, 0.74);
+  vec3 broad = foamNoiseGradient(q * largeScale + 5.1);
+  broad.yz *= largeScale;
+  vec2 knot = q * knotScale + bend * broad.x;
+  vec3 middle = foamNoiseGradient(knot + 6.7);
+  vec3 fine = foamNoiseGradient(knot * 2.15 + 1.4);
+  fine.yz *= 2.15;
+  middle.yz = middle.yz * knotScale + dot(middle.yz, bend) * broad.yz;
+  fine.yz = fine.yz * knotScale + dot(fine.yz, bend) * broad.yz;
+  return 0.49 * broad + 0.36 * middle + 0.15 * fine;
+}
+`;
+
 export const WATER_VERT = /* glsl */ `
 #define SWASH_READ
 ${COMMON}
+${CREST_FOAM_GLSL}
 // (Three of the four cascades: the finest is never displaced, and the sampler this saves
 // lets the vertex shader read the swash map within the 16 texture units. water.js hands
 // them over as their own uniform: three.js allocates units by the length of the array it is
@@ -722,6 +857,12 @@ void main() {
     sf.h += heapA * (h0 - 0.35);
     vSurfSlope += heapA * vec2(hx - h0, hy - h0) / 0.15;
   }
+  float air = crestAir(sf, d.b) * (1.0 - smoothstep(0.12, 0.48, spacing));
+  if (air > 0.015) {
+    vec2 q = crestFrame(p, sf);
+    float skin = smoothstep(0.31, 0.69, rollingClot(q).x);
+    sf.h += air * (0.008 + 0.053 * skin * skin);
+  }
   float fv = sf.h - d.r;
   w.y = mix(sf.h + D.y, d.r + max(fv, 0.0) + 0.004 - 0.1 * smoothstep(-0.04, -0.12, fv), sf.sheet);
   w.x += D.x;
@@ -754,6 +895,7 @@ ${CLOUD_SHADOW_GLSL}
 ${FOAM_GLSL}
 ${UNDER_GLSL}
 ${SURFACE_GLSL}
+${CREST_FOAM_GLSL}
 uniform float uWhitecaps;
 uniform float uFoam;
 uniform sampler2D uSim;      // the foam simulation
@@ -769,6 +911,54 @@ varying vec2 vSurfSlope;
 varying vec4 vSheetA;
 varying vec2 vSheetB;
 
+
+// Trace the shallow sheet's reflected ray through the local height field. Only
+// the water samples this approximation of the shore, in its existing surface pass.
+vec3 sheetReflection(vec2 p, vec3 N, vec3 V, vec3 refl) {
+  vec3 rd = reflect(-V, N);
+  rd.y = abs(rd.y) + 0.002;
+  rd = normalize(rd);
+  float skyCloud = 1.0 - cloudShadow(vWorld, rd);
+  vec3 cloudLight = (uSkyIrr * 0.40 + uSunIrr * (0.13 + 0.14 * max(dot(rd, uSunDir), 0.0))) / PI;
+  vec3 local = mix(refl, cloudLight, skyCloud * 0.57);
+  vec2 rayMap = vec2(rd.x, -rd.z);
+  float cover = 0.0;
+  float stepM = 3.5, prevM = 0.0;
+  vec2 bracket = vec2(0.0);
+  for (int i = 0; i < 7; i++) {
+    vec2 testP = p + rayMap * stepM;
+    float ground = dataAt(testP).r;
+    float margin = ground - (vWorld.y + rd.y * stepM);
+    float hit = smoothstep(-0.8 - stepM * 0.011, 1.4 + stepM * 0.015, margin)
+              * smoothstep(1.8, 4.8, ground);
+    if (hit > cover) { cover = hit; bracket = vec2(prevM, stepM); }
+    if (cover > 0.997) break;
+    prevM = stepM;
+    stepM = stepM * 1.90 + 2.0;
+  }
+  if (cover > 0.001) {
+    for (int j = 0; j < 3; j++) {
+      float m = (bracket.x + bracket.y) * 0.5;
+      float h = dataAt(p + rayMap * m).r;
+      if (h > vWorld.y + rd.y * m && h > 1.8) bracket.y = m;
+      else bracket.x = m;
+    }
+    vec2 hBounds = vec2(dataAt(p + rayMap * bracket.x).r, dataAt(p + rayMap * bracket.y).r)
+                 - vWorld.y - rd.y * bracket;
+    float fraction = clamp(-hBounds.x / max(hBounds.y - hBounds.x, 0.001), 0.0, 1.0);
+    vec2 hitP = p + rayMap * mix(bracket.x, bracket.y, fraction);
+    vec4 ground = dataAt(hitP);
+    float dx = dataAt(hitP + vec2(2.0, 0.0)).r - ground.r;
+    float dy = dataAt(hitP + vec2(0.0, 2.0)).r - ground.r;
+    vec3 gn = normalize(vec3(-dx, 2.0, dy));
+    float direct = max(dot(gn, uSunDir), 0.0) * bakedShadow(vec3(hitP.x, ground.r, -hitP.y), 0.25);
+    float canopy = smoothstep(0.38, 0.77, gn.y) * smoothstep(14.0, 55.0, ground.r);
+    vec3 albedo = mix(vec3(0.135, 0.111, 0.089), vec3(0.043, 0.072, 0.032), canopy);
+    vec3 reflectedShore = albedo * (uSkyIrr * (0.43 + 0.49 * gn.y) + uSunIrr * min(direct, 0.56)) / PI;
+    local = mix(local, reflectedShore, cover * 0.84);
+  }
+  return local;
+}
 
 vec2 washRipple(vec2 q, vec2 stretch) {
   vec2 qa = q * stretch;
@@ -805,7 +995,7 @@ void main() {
   sf.front = sf.sheet * swashFront(vSheetA.w);
   if (sf.sheet > 0.0) sf.h = mix(sf.h, d.r + sf.film, sf.sheet);
   // (No reads of the ocean cascades where none of them rides, as on the swash sheet.)
-  vec4 oc = dot(vSeaW, vec4(1.0)) > 1e-3 ? oceanSurface(p, vSeaW) : vec4(0.0);
+  vec4 oc = dot(vSeaW, vec4(1.0)) > 1e-3 ? oceanSurface(p, vSeaW, wLoc.y - d.r) : vec4(0.0);
   vec4 cd = coastAt(p);
   // The foam simulation (surf-sim.js): foam, churned sand, how fresh the foam is.
   vec2 simUv = (p - uSimRect.xy) / uSimRect.z;
@@ -843,6 +1033,24 @@ void main() {
     float amp = mix(0.006, 0.02, sf.swUp) * smoothstep(0.001, 0.015, sf.film) * sf.sheet * smoothstep(0.3, 0.05, fp);
     slope += gm * amp;
   }
+  // Gravity and the overturning crest stretch short ripples along the rising face.
+  float faceRipple = d.b * (1.0 - sf.sheet) * smoothstep(0.09, 0.55, length(vSurfSlope))
+                   * (1.0 - smoothstep(0.025, 0.24, fp));
+  if (faceRipple > 0.002) {
+    vec2 along = vec2(-uSwellDir.y, uSwellDir.x);
+    vec2 q = vec2(dot(p - sim.ba * simW * 0.4, along), sf.vph * sf.L + wLoc.y);
+    vec2 drag = texture(uOceanB[3], q * vec2(2.5, 0.47) / uOceanL.w).xy;
+    slope += faceRipple * (along * drag.x * 1.45 + uSwellDir * drag.y * 0.38);
+  }
+  // The remaining backwash draws capillary wrinkles down the fall of the beach.
+  if (sf.sheet > 0.025 && sf.film > 0.001) {
+    vec2 down = normalize(-uSwellDir), along = vec2(-down.y, down.x);
+    vec2 waterP = p - sim.ba * simW;
+    vec2 flow = vec2(dot(waterP, along), dot(waterP, down));
+    vec2 ripple = texture(uOceanB[2], flow * vec2(1.15, 2.7) / uOceanL.z + vec2(0.32, 0.75)).xy;
+    float fill = sf.sheet * smoothstep(0.001, 0.026, sf.film) * (1.0 - smoothstep(0.18, 0.65, fp));
+    slope += (along * ripple.x * 0.21 + down * ripple.y * mix(0.44, 0.29, sf.swUp)) * fill;
+  }
   vec3 N = normalize(vec3(-slope.x, 1.0, slope.y));
   vec3 V = normalize(cameraPosition - vWorld);
   vec3 L = uSunDir;
@@ -867,21 +1075,17 @@ void main() {
   float sunY = max(L.y, 0.0);
 
   // Surface reflection and the sun glint.
-  float NoV = max(dot(N, V), 1e-3);
   float F;
   vec3 refl;
   roughReflect(N, V, sub, F, refl);
+  float nearShore = d.b * (1.0 - smoothstep(0.8, 5.5, depth0))
+                  * (1.0 - smoothstep(45.0, 125.0, length(vWorld - cameraPosition)));
+  float localWeight = max(sf.sheet, 0.64 * nearShore) * smoothstep(0.035, 0.13, F);
+  if (localWeight > 0.012) refl = mix(refl, sheetReflection(p, N, V, refl), localWeight);
+  // Grains emerge through the last few millimetres, interrupting the wet mirror.
+  F *= 1.0 - sf.sheet * 0.63 * (1.0 - smoothstep(0.001, 0.048, sf.film));
 
-  float rough = clamp(sqrt(0.0025 + oc.z) + fp * 0.002, 0.05, 0.6);
-  float a2 = rough * rough;
-  vec3 Hh = normalize(V + L);
-  float NoH = max(dot(N, Hh), 0.0);
-  float NoL = max(dot(N, L), 0.0);
-  float D = a2 / (PI * pow(NoH * NoH * (a2 - 1.0) + 1.0, 2.0));
-  float Fs = 0.02 + 0.98 * pow(1.0 - max(dot(Hh, V), 0.0), 5.0);
-  float k = rough * 0.5;
-  float G = (NoL / (NoL * (1.0 - k) + k)) * (NoV / (NoV * (1.0 - k) + k));
-  vec3 spec = uSunIrr * shadow * D * Fs * G / (4.0 * NoV + 1e-4);
+  vec3 spec = uSunIrr * shadow * sunGlitter(N, V, L, oc.z + sf.sheet * 0.0009);
 
   // (v9) Under foam the water is milky: bubbles carried down by the break hang in the top
   // metre and scatter light back up, white, so the water round the lace is pale and hazy, and
@@ -897,11 +1101,14 @@ void main() {
     vec3 milk = uGordonF * 0.5 * (uSunIrr * sunY * mix(0.4, 1.0, shadow) + uSkyIrr) / PI * vec3(0.9, 0.97, 1.0);
     under = mix(under, milk, bubbles * 0.55);
   }
+  float faceWater = d.b * (1.0 - sf.sheet) * smoothstep(-0.35, 0.28, wLoc.y)
+                  * smoothstep(0.065, 0.32, length(vSurfSlope))
+                  * (1.0 - smoothstep(0.78, 1.13, sf.tau));
+  if (faceWater > 0.001) {
+    vec3 litBody = litWaveBody(under, N, V, wLoc.y, 0.0, shadow);
+    under = mix(under, litBody, faceWater);
+  }
   vec3 col = under * (1.0 - F) + refl * F + spec;
-
-  // Sunlight through the thin top of a steep wave.
-  float crestGlow = smoothstep(0.3, 1.4, sf.h) * pow(1.0 - NoV, 1.5);
-  col += uGordonF * bb / K * uSunIrr * sunY * shadow * crestGlow * 0.5;
 
   // Foam: a lacy pattern thresholded by how much foam this spot should have.
   // (The band at the rock only where the simulation does not reach, and there is rock.)
@@ -990,6 +1197,10 @@ void main() {
   // Whitecaps: bright where the crest is breaking now, thinning into streaks as the foam ages.
   float capLace = smoothstep(1.0 - caps - 0.1, 1.0 - caps + 0.25, mix(pattern, 0.6, smoothstep(0.1, 0.6, fp)));
   foam = max(foam, capLace * smoothstep(0.02, 0.3, caps) * 0.9);
+  // At a distance the filtered crest texture records fractional whitecap coverage.
+  // A threshold on that average erased every whitecap smaller than a pixel.
+  float offshoreCap = caps * mix(0.17, 0.42, smoothstep(0.12, 1.4, fp));
+  foam = max(foam, min(offshoreCap, 0.54));
   // Thin old foam lets the water show through; sand in the break stains it beige.
   vec3 foamAlb = mix(vec3(0.74), vec3(0.66, 0.63, 0.54), clamp(sim.g * simW * 0.5, 0.0, 0.4));
   // Thick fresh foam is a heap of lumps that shade each other and face the sun or not;
@@ -1027,6 +1238,116 @@ void main() {
   // lace reads as a web on the water rather than paint on it).
   float thinFilm = mix(mix(0.38, 0.6, smoothstep(0.01, 0.08, fp)), 1.0, max(fresh, smoothstep(0.35, 0.85, amount)));
   float fo = foam * thinFilm;
+  // The retreating bore leaves palm-sized floating rafts behind its foamy front.
+  // Both the rim and the stranded bubbles move in the simulation's material coordinates.
+  if (sf.sheet > 0.025 && sf.film > 0.0005 && vSheetA.z < 0.52) {
+    vec2 q = p - travel;
+    vec2 drift = q + vec2(vnoise(q * 0.37 + 1.7), vnoise(q * 0.37 + 9.3)) * 0.78;
+    float cloud = 0.62 * vnoise(drift * 0.68 + 7.0) + 0.38 * vnoise(drift * 1.59 + 3.6);
+    float rimDepth = mix(0.035, 0.18, smoothstep(0.22, 0.76, cloud)) * mix(0.82, 1.30, sf.swUp);
+    float h = max(vSheetA.z, 0.0);
+    float dh = max(fwidth(vSheetA.z), 0.0001);
+    float rim = 1.0 - smoothstep(0.0, rimDepth + dh, h);
+    float deposit = smoothstep(0.065, 0.32, sim.r) * (1.0 - smoothstep(0.06, 0.52, h))
+                  * smoothstep(0.32, 0.70, cloud);
+    float mass = clamp(0.11 + 0.42 * rim + 0.25 * deposit, 0.0, 0.72);
+    vec2 bubbleQ = drift * 8.3;
+    float lace = tornFoam(bubbleQ, length(fwidth(bubbleQ)), mass);
+    float area = (0.15 + 0.59 * rim) * (0.24 + 0.76 * smoothstep(0.21, 0.72, cloud)) + 0.22 * deposit;
+    float cover = mix(lace * (0.47 + 0.34 * rim), area, smoothstep(0.036, 0.13, fp));
+    fo = max(fo, cover * max(rim, deposit) * sf.sheet);
+  }
+  // Air caught under the last bore collects in small discontinuous rafts.
+  if (d.b > 0.3 && simW > 0.02 && sim.r > 0.045 && sf.sheet < 0.95 && depth0 < 1.65 && d.g < uBreakAt * 0.88) {
+    float quiet = (1.0 - smoothstep(0.16, 0.53, length(vSurfSlope))) * (1.0 - sf.sheet)
+                * (1.0 - smoothstep(0.46, 1.65, depth0));
+    vec2 q = p - travel;
+    vec2 along = vec2(-uSwellDir.y, uSwellDir.x);
+    float patches = 0.60 * vnoise(q * 0.43 + 2.8) + 0.40 * vnoise(q * 1.14 + 7.4);
+    float old = smoothstep(0.055, 0.29, sim.r) * smoothstep(0.33, 0.68, patches);
+    vec2 drift = vec2(dot(q, along), dot(q, uSwellDir));
+    vec2 knots = drift * vec2(3.1, 2.7) + 0.68 * vec2(vnoise(q * 2.7), vnoise(q * 2.3 + 8.6));
+    float threads = tornFoam(knots, length(fwidth(knots)), 0.23 + 0.38 * old);
+    float gaps = smoothstep(0.23, 0.64, vnoise(drift * vec2(2.5, 1.48) + 6.2));
+    fo = max(fo, quiet * old * gaps * (0.07 + 0.62 * threads) * simW);
+  }
+  // Collision foam breaks into rafts as it leaves the rock. The simulation already
+  // stores the integrated drift, so these shapes stay with the outgoing surge.
+  if (simW > 0.01 && sim.r > 0.018 && cd.a > 0.1 && cd.r < 48.0) {
+    vec2 drift = p - travel;
+    vec2 q = vec2(dot(drift, vec2(-0.86, 0.51)), dot(drift, vec2(-0.51, -0.86)));
+    float driftAge = 1.0 - smoothstep(0.2, 0.72, sim.r);
+    q *= mix(vec2(0.68, 0.74), vec2(0.32, 0.77), driftAge);
+    float body = 0.6 * vnoise(q * 0.50 + 7.2) + 0.4 * vnoise(q * 1.11 + 4.8);
+    float mass = clamp(0.10 + 0.60 * sqrt(sim.r) + 0.75 * (body - 0.46), 0.0, 0.93);
+    float fringe = tornFoam(q, max(length(fwidth(q)), 0.005), mass);
+    float clear = smoothstep(0.22, 0.58, body + 0.28 * sim.r);
+    float coverage = fringe * clear * smoothstep(0.028, 0.29, sim.r)
+                   * (0.43 + 0.49 * smoothstep(0.10, 0.60, sim.r));
+    float shelf = cd.a * (1.0 - smoothstep(32.0, 48.0, cd.r)) * simW * (1.0 - sf.sheet);
+    fo = mix(fo, max(fo * (0.54 + 0.36 * clear), coverage), shelf);
+  }
+  if (d.b > 0.001 && sf.sheet < 0.999 && abs(sf.vph) < 0.22) {
+    // Pull air streaks down the moving swell, in coordinates relative to its crest.
+    float spill = smoothstep(0.16, 0.48, sf.tau) * (1.0 - smoothstep(0.74, 1.02, sf.tau));
+    float crestMass = (1.0 - sf.sheet) * d.b * spill
+                    * exp(-pow((sf.vph + 0.018) / 0.041, 2.0));
+    if (crestMass > 0.025) {
+      vec2 crestSide = vec2(-uSwellDir.y, uSwellDir.x);
+      vec2 q = vec2(dot(p - 0.28 * travel, crestSide), sf.vph * sf.L + 1.35 * wLoc.y);
+      vec2 track = q * vec2(1.55, 0.85);
+      track.x += 1.8 * vnoise(q * 0.63 + 13.3);
+      float cluster = 0.60 * vnoise(track + 3.7) + 0.40 * vnoise(track * 1.92 + 1.3);
+      float tongue = smoothstep(0.45, 0.70, cluster);
+      float tip = smoothstep(0.44, 0.86, crestMass);
+      q.x += 0.24 * sin(q.y * 2.6 + cluster * 4.0);
+      q *= vec2(19.0, 11.0);
+      float mask = clamp((0.13 + 0.67 * tongue) * tip + fo * 0.58, 0.0, 0.92);
+      float torn = tornFoam(q, max(length(fwidth(q)), 0.001), mask);
+      float density = max(fo, tip * tongue * 0.82);
+      fo = mix(fo, torn * (0.56 + 0.40 * density), smoothstep(0.025, 0.24, crestMass) * (0.42 + 0.54 * tongue));
+      foamRad *= mix(1.0, 0.78 + 0.27 * cluster, density);
+    }
+    // The first seconds after impact contain rough clumps separated by clear channels.
+    float impact = d.b * (1.0-sf.sheet) * smoothstep(0.60, 0.88, sf.tau)
+                 * smoothstep(0.025, 0.25, max(sf.fresh, sim.r * simW))
+                 * (1.0-smoothstep(0.09, 0.22, abs(sf.vph)));
+    if (impact > 0.01) {
+      vec2 along = vec2(-uSwellDir.y, uSwellDir.x);
+      vec2 q = vec2(dot(p - travel * 0.75, along), dot(p - travel, uSwellDir) + 0.67 * wLoc.y);
+      float pocket = 0.56 * vnoise(q * vec2(1.68, 1.4)) + 0.44 * vnoise(q * 3.6 + 5.4);
+      float pocketHeight = smoothstep(0.27, 0.72, pocket);
+      float mass = clamp(0.11 + 0.32 * min(amount, 1.0) + 0.38 * pocketHeight, 0.06, 0.93);
+      vec2 qf = q * vec2(29.0, 22.0);
+      float skin = tornFoam(qf, length(fwidth(qf)), mass);
+      vec3 diffuse = mix(0.42 * crevice + 0.16 * col, foamRad * 0.92, 0.13 + 0.87 * pocketHeight);
+      foamRad = mix(foamRad, diffuse, impact);
+      fo = mix(fo, skin * (0.57 + 0.40 * pocketHeight), impact * 0.92);
+    }
+  }
+  // The aerated lip has relief. Interstices between the clumps expose green water.
+  float airClot = crestAir(sf, d.b) * (1.0 - smoothstep(0.16, 0.60, fp));
+  if (airClot > 0.015) {
+    vec2 q = crestFrame(p, sf);
+    vec3 pile = rollingClot(q);
+    float top = smoothstep(0.29, 0.70, pile.x);
+    vec4 pores = texture(uBubbleAtlas, q * vec2(26.0, 17.0) / 32.0 + vec2(0.35, 0.18));
+    float crust = 0.51 * pores.b + 0.29 * pores.r + 0.20 * pores.g;
+    // Evaluate the cap's relief on the surface itself, independent of framebuffer quads.
+    vec2 side = vec2(-uSwellDir.y, uSwellDir.x);
+    vec2 rough = (side * pile.y + uSwellDir * pile.z) * 0.11;
+    vec3 raised = normalize(N + vec3(-rough.x, 0.0, rough.y));
+    float lit = max(dot(raised, L) * 0.67 + 0.33, 0.09);
+    vec3 hollow = mix(under, uSkyIrr * foamAlb / PI, 0.33);
+    vec3 mound = foamAlb / PI * (uSunIrr * shadow * lit + uSkyIrr * 0.91);
+    float occlusion = smoothstep(0.16, 0.82, 0.48 * top + 0.30 * crust + 0.22 * pores.r);
+    float dense = clamp(0.09 + 0.50 * top + 0.18 * crust, 0.0, 0.83);
+    vec2 bubbleQ = q * vec2(21.0, 10.8) + vec2(crust, top) * 0.61;
+    float skin = tornFoam(bubbleQ, length(fwidth(bubbleQ)), dense);
+    float coat = 0.045 + 0.40 * top + 0.44 * skin;
+    fo = mix(fo, coat, airClot * 0.83);
+    foamRad = mix(foamRad, mix(hollow, mound, occlusion), airClot * 0.84);
+  }
   // (v9) The border of a patch of white water is thinner than its middle: the outer part lets
   // the water through (a hard white edge read as a decal on the water).
   if (fresh > 0.01) fo *= mix(1.0, mix(0.55, 1.0, smoothstep(0.45, 0.75, lumps * 0.7 + lumpsMid * 0.3 + fresh * 0.2)), smoothstep(0.1, 0.02, fp) * (1.0 - onSheet));
@@ -1072,10 +1393,29 @@ void main() {
     ? (vnoise(p * 2.7 + uTime * 0.3) - 0.5) * 0.012 + (vnoise(p * 9.0 - uTime * 0.5) - 0.5) * 0.006 * smoothstep(0.05, 0.01, fp) : 0.0;
   float edgeA = mix(smoothstep(0.0, 0.002, film), smoothstep(0.0, 0.0025, vSheetA.z + rag + 0.0012 * fo), sf.sheet);
   vec3 srcCol = Xf / max(alpha, 1e-3);
-  alpha *= edgeA;
+  // At the contact line a patch of draining film covers only part of the sand
+  // between its grains. The mapped outer edge still sets the reach of the sheet.
+  float edgeCoverage = 1.0;
+  if (sf.sheet > 0.04 && sf.swUp < 0.98 && vSheetA.z < 0.22) {
+    float clumps = vnoise((p - travel) * 0.64 + 8.1);
+    float fill = smoothstep(0.0, mix(0.045, 0.15, clumps), max(vSheetA.z,0.0));
+    edgeCoverage = mix(1.0, mix(0.17 + 0.58 * fo, 1.0, fill), sf.sheet * (1.0 - sf.swUp));
+  }
+  alpha *= edgeA * edgeCoverage;
   // (No discard: it would stop the GPU from rejecting the sea's pixels under the ground early.)
 
-  gl_FragColor = vec4(srcCol * vApT + vApIns, alpha);
+  // Distant sea spray and atmosphere take on the sky colour along this bearing.
+  float rangeM = length(vWorld.xz - cameraPosition.xz);
+  float horizonM = sqrt(2.0 * 6.36e6 * max(cameraPosition.y, 1.0));
+  float air = smoothstep(0.012, 0.34, rangeM / horizonM);
+  float grazing = (1.0 - smoothstep(0.001, 0.025, abs(V.y))) * smoothstep(40.0, 240.0, rangeM);
+  float haze = max(air, grazing);
+  vec3 airWater = srcCol * vApT + vApIns;
+  if (haze > 0.001) {
+    vec3 horizonRay = normalize(vec3(-V.x, 0.001 - horizonM / 6.36e6, -V.z));
+    airWater = mix(airWater, skyRadiance(horizonRay), haze);
+  }
+  gl_FragColor = vec4(airWater, alpha);
   // Debug views skip the exposure and tone curve so their values read straight (4: the light
   // from under the surface, is scaled to the same exposure by hand).
   if (uDebug > 0 && uDebug != 4) {

@@ -1,28 +1,44 @@
-/* The landing page (v8): a fixed 3D stage, a tall empty track that scrolls, and words laid
-   over the stage that come and go with the camera's place on the way down (scroll.js).
+/* The landing page (v8, rebuilt as a travel page in v35): a postcard on the beach's sand, a
+   tall empty track that scrolls, the live scene behind the card's picture, and words that come
+   and go with the camera's place on the way down (scroll.js, postcard.js).
 
    Direction
-     Mood       quiet, sun-bleached, a long walk down. Slow and weighted.
-     Palette    cream text over the scene, near-black loader and end, one terracotta accent
-     Type       Instrument Serif for the lines, Inter for the small labels
+     Idea       most people stop at the railing. The front of a postcard, the walk into it,
+                and the back of the same card to book.
+     Mood       sun-bleached and quiet at the top, a long walk down, gold at the end
+     Palette    ink on pale sand, cream over the scene, one terracotta accent
+     Type       on the paper (the sand screens: the hero, the spreads, the card's back) the
+                lines are in a hand (Vujahday Script, a brush pen). Inside the picture, over
+                the scene, they are in Instrument Serif. Sam's rule: the hand "only near the
+                postcard, not inside the postcard". Everything small, everywhere, is one clean
+                sans (Jost). It was a typewriter face for a round: "it doesn't feel vacation".
      Motion     one ease (expo.out), reveals of 1.1 s, a heavy smooth scroll */
 
 :root {
   --ink: #12110e;
+  --ink-dim: rgba(20, 18, 14, 0.68);
   --cream: #f3efe6;
-  --cream-dim: rgba(243, 239, 230, 0.78);
+  --cream-dim: rgba(243, 239, 230, 0.8);
+  --paper: #f8f3e8;
+  --sand: #ecdcc2;
   --accent: #d9774f;          /* terracotta, lifted to read over sea and sky */
-  --accent-deep: #b85a36;     /* on the dark loader */
-  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
-  --sans: "Inter", -apple-system, system-ui, sans-serif;
+  --accent-deep: #b4532d;     /* on sand, paper and the dark loader */
+  --pen: #17253d;             /* the hand's ink, on sand and paper */
+  --hand: "Vujahday Script", "Bradley Hand", "Segoe Script", cursive;   /* the lines: a brush pen */
+  --type: "Jost", "Avenir Next", "Century Gothic", system-ui, sans-serif;   /* everything small */
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;       /* the wordmark, and the lines inside the picture */
+  --sans: var(--type);                                                  /* (the small type inside the picture: the same) */
   --gutter: clamp(20px, 5.5vw, 88px);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --shadow: 0 1px 2px rgba(10, 9, 7, 0.25), 0 2px 28px rgba(10, 9, 7, 0.35);
+  --shadow: 0 1px 2px rgba(10, 9, 7, 0.28), 0 2px 30px rgba(10, 9, 7, 0.4);
 }
 
 /* ------------------------------------------------------------ the tools (?shot=...) */
 
 html.tool, html.tool body { margin: 0; height: 100%; background: #0d0f11; overflow: hidden; font: 12px/1.4 -apple-system, system-ui, sans-serif; color: #ddd; }
+/* The table's wrappers make no boxes for the tools: the stage is the body's again. */
+html.tool .table, html.tool .world, html.tool .card, html.tool .card__flip { display: contents; }
+html.tool .ground, html.tool .card__shadow, html.tool .card__shade, html.tool .card__paper, html.tool .card__finish, html.tool .table__light, html.tool .back { display: none; }
 html.tool #stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 html.tool #stage canvas { display: block; }
 html.tool #ref, html.tool #outline { position: absolute; top: 0; left: 0; pointer-events: none; }
@@ -35,13 +51,9 @@ html.tool .page { display: none; }
 /* ------------------------------------------------------------ the landing page */
 
 html.scroll { background: var(--ink); }
-html.scroll body { margin: 0; background: var(--ink); color: var(--cream); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+html.scroll body { margin: 0; background: var(--ink); color: var(--cream); font-family: var(--type); -webkit-font-smoothing: antialiased; }
+html.scroll ::selection { background: var(--accent); color: var(--ink); }
 html.scroll #ref, html.scroll #status:empty { display: none; }
-html.scroll #stage { position: fixed; inset: 0; width: 100vw; height: 100lvh; overflow: hidden; }
-html.scroll #stage canvas { display: block; width: 100% !important; height: 100% !important; }
-/* Drag to look around (scroll.js): a finger's vertical swipe stays the page's. */
-html.scroll #stage.lookable { cursor: grab; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-html.scroll.looking #stage.lookable { cursor: grabbing; }
 html.scroll #status { position: fixed; left: 10px; bottom: 8px; z-index: 30; font: 11px/1.4 ui-monospace, monospace; color: #fff; white-space: pre; text-shadow: 0 1px 2px #000; pointer-events: none; }
 html.lenis, html.lenis body { height: auto; }
 .lenis.lenis-smooth { scroll-behavior: auto !important; }
@@ -49,126 +61,688 @@ html.lenis, html.lenis body { height: auto; }
 
 html.scroll.loading { overflow: hidden; }
 .track { position: relative; width: 1px; pointer-events: none; }
-.notext .words, .notext .hud, .notext .rail, .notext .scrim, .notext .scene-controls { display: none !important; }
+.notext .words, .notext .hud, .notext .rail, .notext .scene-controls, .notext .cover, .notext .sp { display: none !important; }
 
-.label { margin: 0; font: 500 11px/1.3 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; }
-.display { margin: 0; font: 400 clamp(2.5rem, 1.4rem + 3.6vw, 5.4rem)/0.98 var(--serif); letter-spacing: -0.012em; text-wrap: balance; }
-.display em { font-style: italic; color: var(--accent); }
-.body { margin: 0; font: 400 clamp(0.95rem, 0.9rem + 0.2vw, 1.05rem)/1.55 var(--sans); color: var(--cream-dim); max-width: 31rem; text-wrap: pretty; }
-/* Masks for the line reveals (SplitText). */
-.line-mask { overflow: clip; padding-bottom: 0.08em; margin-bottom: -0.08em; }
+.label { margin: 0; font: 500 11.5px/1.3 var(--type); letter-spacing: 0.2em; text-transform: uppercase; }
+/* The lines, in the hand. Its sizes come from measuring it against the serif it replaced
+   (the width of the widest line), its line height from the height of its ink. */
+.display { margin: 0; font: 400 clamp(2.5rem, 1.4rem + 3.6vw, 5.4rem)/0.76 var(--hand); text-wrap: balance; }
+.display em { font-style: normal; color: var(--accent); position: relative; display: inline-block; }
+.body { margin: 0; font: 400 clamp(1.02rem, 0.95rem + 0.26vw, 1.16rem)/1.58 var(--type); color: var(--cream-dim); max-width: 30rem; text-wrap: pretty; }
+/* Masks for the line reveals (SplitText). A hand swings well outside its line box, so the
+   masks clip that much further out all round (a clip-path: padding with negative margins
+   collapses between the lines and pushes them apart), and the lines travel further to clear
+   them (LINE_OFF in scroll.js). */
+.line-mask { overflow: visible !important; clip-path: inset(-0.45em -0.5em -0.5em -0.5em); }
+/* One brushed stroke under the word that matters, on the sand. */
+.hero .display em::after, .sp__head em::after { content: ""; position: absolute; left: -3%; right: -6%; bottom: -0.04em; height: 0.16em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 16' preserveAspectRatio='none'%3E%3Cpath d='M3 11 C 40 4 110 3 197 7' fill='none' stroke='%23b4532d' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M30 13.5 C 80 9 140 8.5 186 11' fill='none' stroke='%23b4532d' stroke-width='1.6' stroke-linecap='round' opacity='.55'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
 
-/* A soft dark corner behind the words, so they read over sand and sky alike. */
-.scrim { position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: 0;
-  background: radial-gradient(120% 90% at 0% 100%, rgba(12, 11, 9, 0.62) 0%, rgba(12, 11, 9, 0.28) 38%, rgba(12, 11, 9, 0) 68%); }
+.button { position: relative; isolation: isolate; overflow: hidden; pointer-events: auto; appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 18px; border: 2px solid #1f5068; background: linear-gradient(180deg, #116f8b, #09435f); color: #f8f4ea; text-shadow: 0 1px 2px rgba(3, 28, 44, 0.6); padding: 6px 6px 6px 26px; border-radius: 99px; font: 500 11.5px/1 var(--type); letter-spacing: 0.2em; text-transform: uppercase; text-decoration: none; white-space: nowrap;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35), 0 14px 24px -14px rgba(12, 32, 56, 0.75); transition: box-shadow 0.5s var(--ease), transform 0.3s var(--ease); }
+/* The button's face is the sea, set a little into a dark rim (water-button.js): a net of light
+   moves over its floor, it ripples under the pointer and under a press, and now and then a
+   drop falls on it. After ThreeUI's "Water Ripple", without its glow. Without WebGL it is the
+   plain gradient above. */
+.button__water { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; border-radius: inherit; pointer-events: none; }
+/* (An arrow in a paper-white disc where a rule used to be.) */
+.button::after { content: ""; flex: none; width: 36px; height: 36px; border-radius: 50%;
+  background: var(--cream) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8h11.5M9 3.5 13.5 8 9 12.5' fill='none' stroke='%2317253d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 15px 15px no-repeat;
+  transition: transform 0.5s var(--ease), background-color 0.5s var(--ease); }
+.button:hover, .button:focus-visible { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.4), 0 18px 28px -14px rgba(12, 32, 56, 0.85); }
+.button:hover::after, .button:focus-visible::after { transform: translateX(3px); background-color: #fff; }
+.button:active { transform: scale(0.985); }
+.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* ------------------------------------------------------------ the table: sand, card, picture */
+
+html.scroll .table { position: fixed; left: 0; top: 0; width: 100vw; height: 100lvh; z-index: 0; overflow: hidden; background: var(--sand); }
+html.scroll .world { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
+html.scroll .table.is-full .world { will-change: auto; }
+html.scroll .ground { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 50% 50%; will-change: transform;
+  /* The sand is there from the first paint, before any script has run: the same photograph the
+     script will draw into this canvas, as its background (and under that, while the photograph
+     itself is still on its way, forty pixels of it, which is its colours and nothing more), at
+     about the size and place the script will give it. (Sam: "I want the beach sand background
+     to appear right away, not a solid color." It was the table's plain sand colour until the
+     script had loaded, laid the page out and drawn the sand, and then a fade.) */
+  background: url(../../assets/hero/sand-clean.webp) center / cover no-repeat, #ecd6b0 url("data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgSEhUSFRgYGBgYGB0bHR4eHh0dHR0eHh4gICAmJiYgICAeHiAgJCQmJikqKScnJicqKi0tLTY2MzM/P0FNTV3/xABYAAADAQEBAAAAAAAAAAAAAAAAAgMBBwQBAQEBAAAAAAAAAAAAAAAAAAABBRABAAMBAQEBAAAAAAAAAAAAAAERgXEhkaERAQAAAAAAAAAAAAAAAAAAAAD/wAARCAAZACgDASIAAhEAAxEA/9oADAMBAAIRAxEAPwDrN9NcpM+sloKiyegFGp6NUILReqEUmDpZJALfg1ksVH//2Q==") center / cover no-repeat;
+  transform: translate(-1.2%, 0.2%) scale(1.137); }
+@media (max-aspect-ratio: 85/100) { html.scroll .ground { transform: translate(0, -0.9%) scale(1.128); } }
+/* (And the card is not: it is let go above the sand when the page is ready. postcard.js marks
+   it once it has taken it over.) */
+html.scroll .card:not(.is-set) { opacity: 0; }
+html.scroll .card { position: absolute; inset: 0; }
+/* (Each moving part on a layer of its own: the tilt, the turn, the caption's fade and the
+   shadow's squeeze are then the compositor's work, and the blurred shadow is painted once.) */
+html.scroll .card__flip { position: absolute; inset: 0; backface-visibility: hidden; will-change: transform; }
+html.scroll .card__shadow { will-change: transform, opacity; }
+html.scroll .card__shade { will-change: opacity; }
+html.scroll .card__paper { will-change: transform; }
+html.scroll .card__caption, html.scroll .card__finish { will-change: opacity; }
+html.scroll .table.is-full .card__flip, html.scroll .table.is-full .card__shadow, html.scroll .table.is-full .card__paper, html.scroll .table.is-full .card__caption, html.scroll .table.is-full .card__finish { will-change: auto; }
+/* The stage is near-black behind the canvas, as the whole page was before v35. The canvas is
+   not opaque: where leaves hand over (alpha to coverage) its pixels are part see-through, so
+   what lies behind it is part of the scene's colour. With the sand behind it the greens went
+   pale and speckled. */
+html.scroll #stage { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; background: #12110e; }
+html.scroll #stage canvas { display: block; width: 100% !important; height: 100% !important; }
+html.scroll #stage:focus { outline: none; }
+html.scroll #stage:focus-visible { outline: 2px solid rgba(243,239,230,.65); outline-offset: -2px; }
+/* Drag to look around (scroll.js): a finger's vertical swipe stays the page's. */
+html.scroll #stage.lookable { touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+html.scroll.in-scene #stage.lookable { cursor: grab; }
+html.scroll.in-scene.looking #stage.lookable { cursor: grabbing; }
+html.scroll.at-card #stage { cursor: pointer; }
+
+/* The paper and its shadow: the picture's rectangle plus the border, sized once (postcard.js
+   sets --cw, --ch, --b, --bb) and scaled about the middle of the picture as the window opens. */
+.card__paper, .card__shadow, .card__shade { position: absolute; left: calc(50% - var(--cw) / 2 - var(--b)); top: calc(50% - var(--ch) / 2 - var(--b)); width: calc(var(--cw) + 2 * var(--b)); height: calc(var(--ch) + var(--b) + var(--bb)); border-radius: calc(var(--cw) * 0.005); transform-origin: 50% calc(var(--b) + var(--ch) / 2); }
+/* Glossy card stock: smooth and white, no tooth (Sam: "I don't really like the texture on the
+   postcard... more like a glossy paper"). A hair of thickness on the shadow side, and the band
+   of light that crosses the picture crosses the border too (--sheen, set by postcard.js). */
+.card__paper { background: linear-gradient(135deg, #ffffff 0%, #fcfbf8 55%, #f4f2ec 100%);
+  box-shadow: calc(var(--cw) * 0.0008) calc(var(--cw) * 0.0016) 0 #ddd8cc; }
+/* The card's shadow on the sand. Noon sun, almost overhead, from the top left: the sand a
+   shade darker all round (wide and faint, so the top and the left edge are grounded too), a
+   tight shadow under the edge away from the sun, a soft one beyond it and a long faint one.
+   Each is a slab of shadow of its own, filled, with a soft edge, lying under the card:
+   --e how far its filled middle is set in from the paper's edge, --g how far the soft edge
+   reaches past it, --blur how soft, --x and --y how far it has slid from the sun (all shares
+   of the card's width), --c how dark.
+   (They were one box's four box-shadows first, the box the paper's own size. A box-shadow is
+   not drawn inside its box, so the middle was hollow. With the card lying square on it nobody
+   could tell. When the card leaned to the pointer a strip of sand with no shadow on it showed
+   along an edge, as straight as the box: Sam's "delimitation of the sand". When the card
+   turned over at the end the whole hollow showed beside it as a pale rectangle. A tight dark
+   one on the sunny side, tried in round 8, read as a rim of sand along the white border.) */
+.card__shadow i { position: absolute; inset: calc(var(--cw) * var(--e)); translate: calc(var(--cw) * var(--x, 0)) calc(var(--cw) * var(--y, 0)); background: var(--c);
+  box-shadow: 0 0 calc(var(--cw) * var(--blur)) calc(var(--cw) * (var(--e) + var(--g))) var(--c); }
+.card__shadow i:nth-child(1) { --c: rgba(58, 36, 14, 0.2); --blur: 0.04; --g: 0.004; --e: 0.056; }
+.card__shadow i:nth-child(2) { --c: rgba(58, 36, 14, 0.5); --blur: 0.008; --g: -0.003; --e: 0.015; --x: 0.004; --y: 0.007; }
+.card__shadow i:nth-child(3) { --c: rgba(58, 36, 14, 0.4); --blur: 0.045; --g: -0.012; --e: 0.08; --x: 0.018; --y: 0.036; }
+.card__shadow i:nth-child(4) { --c: rgba(58, 36, 14, 0.28); --blur: 0.16; --g: -0.02; --e: 0.26; --x: 0.035; --y: 0.07; }
+/* The face of the card going dark as it turns from the light (postcard.js sets how much). */
+.card__shade { background: #1d140b; opacity: 0; pointer-events: none; }
+.card__caption { user-select: none; -webkit-user-select: none; position: absolute; left: var(--b); right: var(--b); bottom: 0; height: var(--bb); margin: 0; display: flex; align-items: center; justify-content: space-between;
+  font: 500 calc(var(--cw) * 0.0158)/1 var(--type); letter-spacing: 0.22em; text-transform: uppercase; color: #3b342a; text-shadow: 0 calc(var(--cw) * 0.0008) 0 rgba(255, 255, 255, 0.8); }
+.card__caption span:last-child { font-variant-numeric: tabular-nums; color: #6d6252; }
+/* The gloss. This is a coated card, and what says so is a window's light lying across the
+   whole of it, border and picture alike: a hard narrow glint with a broad soft glare beside
+   it, that slides as the card leans (--sheen, postcard.js) and sweeps across as it turns over.
+   With it, a little of the sky from the top, the far corner a shade duller, and a bright hair
+   along the two edges that face the sun and a dark one along the two that do not, which is the
+   card's thickness. On the picture alone: a soft light from the top left, and a crisp edge
+   where it meets the border. All of it lifts as the card comes up.
+   (It was one faint band, on the picture only, and Sam found the card "a little bit paper".) */
+.card__finish { position: absolute; left: calc(50% - var(--cw) / 2); top: calc(50% - var(--ch) / 2); width: var(--cw); height: var(--ch); pointer-events: none;
+  background: linear-gradient(128deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.05) 24%, rgba(255,255,255,0) 44%);
+  box-shadow: inset 0 0 0 calc(var(--cw) * 0.0006) rgba(40, 30, 16, 0.16); }
+.card__finish::before { content: ""; position: absolute; inset: calc(var(--b) * -1) calc(var(--b) * -1) calc(var(--bb) * -1) calc(var(--b) * -1); border-radius: calc(var(--cw) * 0.005); pointer-events: none;
+  background:
+    linear-gradient(112deg, rgba(255,255,255,0) 24.5%, rgba(255,255,255,0.4) 27%, rgba(255,255,255,0.12) 28.6%, rgba(255,255,255,0.24) 32.5%, rgba(255,255,255,0.1) 37%, rgba(255,255,255,0) 42%) var(--sheen, 50%) 0 / 300% 100% no-repeat,
+    linear-gradient(188deg, rgba(198, 228, 255, 0.17) 0%, rgba(198, 228, 255, 0.05) 30%, rgba(198, 228, 255, 0) 55%),
+    radial-gradient(120% 100% at 100% 100%, rgba(40, 28, 12, 0.1), rgba(40, 28, 12, 0) 55%);
+  box-shadow: inset calc(var(--cw) * 0.0011) calc(var(--cw) * 0.0011) 0 rgba(255, 255, 255, 0.9), inset calc(var(--cw) * -0.0009) calc(var(--cw) * -0.0009) 0 rgba(96, 74, 42, 0.26); }
+/* The light on the whole still life: warm from the top left, falling away to the far corner. */
+.table__light { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(58% 78% at 20% 46%, rgba(255, 238, 206, 0.5), rgba(255, 238, 206, 0.22) 45%, rgba(255, 238, 206, 0) 78%), radial-gradient(130% 120% at 28% 18%, rgba(0, 0, 0, 0) 58%, rgba(64, 40, 14, 0.24) 100%); }
+/* (The pool of light is under the words: on the right when the card is on the left.) */
+.table.words-right .table__light { background: radial-gradient(58% 78% at 80% 46%, rgba(255, 238, 206, 0.5), rgba(255, 238, 206, 0.22) 45%, rgba(255, 238, 206, 0) 78%), radial-gradient(130% 120% at 72% 18%, rgba(0, 0, 0, 0) 58%, rgba(64, 40, 14, 0.24) 100%); }
+/* The ending: the tide's edge in evening light. The sun is low, so the card's shadow is long
+   and falls to the right, and there is no pool of light for words on the left. */
+.table.is-end .card__shadow i:nth-child(1) { --c: rgba(70, 40, 12, 0.2); }
+.table.is-end .card__shadow i:nth-child(2) { --c: rgba(70, 40, 12, 0.55); --g: -0.002; --e: 0.014; --x: 0.005; --y: 0.006; }
+.table.is-end .card__shadow i:nth-child(3) { --c: rgba(70, 40, 12, 0.5); --blur: 0.022; --g: -0.008; --e: 0.041; --x: 0.058; --y: 0.024; }
+.table.is-end .card__shadow i:nth-child(4) { --c: rgba(70, 40, 12, 0.24); --blur: 0.14; --g: -0.02; --e: 0.23; --x: 0.08; --y: 0.05; }
+.table.is-end .table__light { background: radial-gradient(130% 120% at 28% 18%, rgba(0, 0, 0, 0) 60%, rgba(64, 40, 14, 0.2) 100%); }
+/* The palm over the sand (palm.js): layers in the card's world, laid with the sand's own
+   transform. Shadows multiply over the sand and the card, the two leaves are pictures that
+   turn on their stems (and their shadows the same boxes again, filled), the gust's sand is a
+   long sheet that slides along the wind. What moves in them is moved by the browser. */
+.fx { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 50% 50%; pointer-events: none; }
+.fx-shade { mix-blend-mode: multiply; }
+.fx__fill { position: absolute; inset: 0; width: 100%; height: 100%; will-change: transform; }
+.fx .leaf { position: absolute; aspect-ratio: 1; }
+.fx .leaf__in { position: absolute; inset: 0; will-change: transform; }
+.fx .leaf__pic { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+.fx .leaf--right .leaf__pic { transform: scaleX(-1); }
+.gust__turn { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.gust__run { position: absolute; left: 0; display: flex; opacity: 0; will-change: transform, opacity; }
+.gust__run canvas { flex: none; display: block; }
+.gust__puff { position: absolute; opacity: 0; will-change: transform, opacity; }
+.table.is-full .fx { visibility: hidden; }
+html.tool .fx { display: none; }
+/* (They come in softly when the script makes them, over the sand that was already there. Not
+   the palms' shadows, which are in the first frame, nor the leaves, which swing in: palm.js.) */
+.fx { animation: fx-in 1.1s ease both; }
+.fx-first, .fx-leaf, .fx-leafshade { animation: none; }
+@keyframes fx-in { from { opacity: 0; } }
+.table.is-full .ground, .table.is-full .card__paper, .table.is-full .card__shadow, .table.is-full .card__shade, .table.is-full .card__finish, .table.is-full .table__light { visibility: hidden; }
+
+/* ------------------------------------------------------------ the back of the card */
+
+.back { position: absolute; z-index: 3; visibility: hidden; backface-visibility: hidden; container-type: size; color: var(--ink); border-radius: 0.5cqw;
+  background: linear-gradient(135deg, #fffefb 0%, #fcf9f1 55%, #f5f0e4 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.75), inset 0 0 40px rgba(120, 92, 52, 0.12); }
+/* (It casts no shadow of its own: the card's shadow on the sand stays under it through the
+   turn. And it comes round dark, as the front went: postcard.js sets --shade.) */
+.back::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #1d140b; opacity: var(--shade, 0); pointer-events: none; }
+.back__in { position: absolute; inset: 0; display: grid; grid-template-columns: 1.06fr 1fr; padding: 11cqh 5.2cqw 7.5cqh; }
+.back__in::before { content: ""; position: absolute; left: 51.4%; top: 15cqh; bottom: 9cqh; width: 1px; background: rgba(20, 18, 14, 0.32); transform-origin: 50% 0; transform: scaleY(var(--rule, 1)); }
+.back__head { position: absolute; left: 0; right: 0; top: 4.6cqh; margin: 0; text-align: center; font: 500 max(9px, 1.05cqw)/1 var(--type); letter-spacing: 0.56em; text-indent: 0.56em; text-transform: uppercase; color: rgba(20, 18, 14, 0.55); }
+.back__msg { padding-right: 5cqw; display: grid; align-content: center; gap: 4.2cqh; }
+.back__note { margin: 0; font: 400 3.7cqw/1 var(--hand); color: var(--pen); text-wrap: pretty; }
+.back__plan { margin: 0; padding: 0; list-style: none; display: grid; gap: 1.5cqh; font: 400 max(11.5px, 1.46cqw)/1.35 var(--type); color: var(--ink-dim); }
+.back__plan li { display: grid; grid-template-columns: 5.6cqw 1fr; align-items: baseline; }
+.back__plan time { font-weight: 500; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; color: var(--accent-deep); }
+/* (One line: the price with "/ walker" beside it, and what goes with it small at the far end.
+   Sam, round 19: "into one line, maybe make it cleaner". It was a sentence after the number.) */
+.back__price { margin: 0; padding-top: 2.6cqh; border-top: 1px solid rgba(20, 18, 14, 0.18); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.6cqh 0.8cqw; font: 400 max(11.5px, 1.46cqw)/1.4 var(--type); color: var(--ink-dim); }
+.back__price b { font: 500 2.4cqw/1 var(--type); letter-spacing: -0.01em; color: var(--ink); }
+.back__price small { margin-left: auto; font: 500 max(9px, 0.98cqw)/1 var(--type); letter-spacing: 0.2em; text-transform: uppercase; color: rgba(20, 18, 14, 0.6); }
+.back__addr { position: relative; padding-left: 5cqw; display: grid; align-content: end; gap: 2.5cqh; }
+.back__to { margin: 0 0 0.4cqh; font: 400 2.7cqw/1 var(--hand); color: var(--pen); }
+.field { display: grid; gap: 0.7cqh; border-bottom: 1px solid rgba(20, 18, 14, 0.5); padding-bottom: 0.8cqh; }
+.field span { font: 500 max(9px, 0.98cqw)/1 var(--type); letter-spacing: 0.2em; text-transform: uppercase; color: rgba(20, 18, 14, 0.6); }
+.field input, .field select { appearance: none; -webkit-appearance: none; width: 100%; min-height: max(26px, 3.3cqw); border: 0; border-radius: 0; padding: 0; background: none; color: var(--pen); font: 400 max(20px, 2.64cqw)/1.1 var(--hand); }
+.field input:focus-visible, .field select:focus-visible { outline: none; }
+/* (A name pencilled in, so the card reads as written on: it goes as soon as a real one is typed.) */
+.field input::placeholder { color: rgba(23, 37, 61, 0.34); opacity: 1; }
+.field:focus-within { border-bottom-color: var(--accent-deep); box-shadow: 0 1px 0 var(--accent-deep); }
+.field--two { grid-template-columns: 1.3fr 1fr; gap: 3cqw; border: 0; padding: 0; }
+.field--two label { display: grid; gap: 0.7cqh; border-bottom: 1px solid rgba(20, 18, 14, 0.5); padding-bottom: 0.8cqh; }
+.field--two label:focus-within { border-bottom-color: var(--accent-deep); box-shadow: 0 1px 0 var(--accent-deep); }
+.back__addr .button { justify-self: start; margin-top: 1.2cqh; }
+.back__small { margin: 0; min-height: 2.6em; font: 400 max(11px, 1.24cqw)/1.4 var(--type); color: var(--ink-dim); }
+.back__small.is-sent { color: var(--accent-deep); }
+/* The stamp and its postmark, top right, as on any card. */
+.stamp { position: absolute; right: 0; top: -5.5cqh; width: 32cqw; height: 17cqw; color: var(--accent-deep); pointer-events: none; }
+.stamp__paper { position: absolute; right: 0; top: 0; width: 12.6cqw; transform: rotate(2.4deg); filter: drop-shadow(0 0.1cqw 0.15cqw rgba(60, 40, 16, 0.3)); }
+.stamp__paper text { fill: currentColor; font-family: var(--type); }
+.stamp__paper .stamp__big { font-weight: 500; font-size: 46px; letter-spacing: -0.02em; }
+.stamp__small { font-size: 8.4px; font-weight: 500; letter-spacing: 0.2em; }
+.stamp__mark { position: absolute; right: 6.4cqw; top: 2.4cqw; width: 25cqw; color: rgba(20, 18, 14, 0.62); transform: rotate(-8deg); mix-blend-mode: multiply; }
+.stamp__mark text { fill: currentColor; font-family: var(--type); font-weight: 500; }
+.stamp__ring { font-size: 7.6px; letter-spacing: 0.22em; }
+.stamp__date { font-size: 10px; letter-spacing: 0.14em; }
 
 /* ------------------------------------------------------------ loader */
 
-.loader { position: fixed; inset: 0; z-index: 50; background: var(--ink); display: grid; place-content: center; justify-items: center; gap: 22px; text-align: center; padding: 0 var(--gutter); }
-.loader .label { color: var(--cream-dim); }
-.loader__title { margin: 0; font: 400 clamp(3.4rem, 2rem + 7vw, 8.5rem)/0.9 var(--serif); letter-spacing: -0.015em; }
-.loader__bar { width: min(340px, 60vw); height: 1px; background: rgba(243, 239, 230, 0.16); overflow: hidden; }
-.loader__bar span { display: block; height: 100%; background: var(--accent-deep); transform-origin: 0 50%; transform: scaleX(0); }
-.loader__step { margin: 0; display: flex; gap: 14px; align-items: baseline; justify-content: center; font: 500 11px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; color: var(--cream-dim); min-height: 1em; }
-.loader__count { font-variant-numeric: tabular-nums; color: var(--cream); }
-.loader__fail { display: none; max-width: 30rem; font: 400 15px/1.5 var(--sans); color: var(--cream-dim); letter-spacing: 0; text-transform: none; }
+/* The loader is real: its bar and its count follow the page as it raises the terrain, loads
+   the textures, grows the plants and compiles the sea (scroll.js). It has no ground of its
+   own: its words stand on the hero's sand, with the palm moving over it, and the page opens
+   by letting the card fall onto that same sand. The place's name fills with sea from the
+   bottom as the loading goes. (It was near-black first, then a still picture of the sand.)
+   Three things, close together: where, the name, how far along. */
+.loader { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; text-align: center; padding: 0 var(--gutter); color: var(--ink); }
+.loader::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(52% 44% at 50% 48%, rgba(255, 244, 220, 0.6), rgba(255, 244, 220, 0) 72%); }
+.loader > * { position: relative; }
+.loader .label { color: rgba(20, 18, 14, 0.72); letter-spacing: 0.32em; font-size: 10.5px; }
+/* (The name's box is padded to hold the hand's swashes and the tail of its g, so the water,
+   which is cut out of that box, reaches all of every letter. The margins take the padding
+   back out of the spacing: the line above sits close over the K, and the bar close under
+   the g's tail without touching it.) */
+.loader__title { --pad: 0.3em 0.36em 0.56em; margin: -0.1em 0 -0.27em; position: relative; display: inline-block; padding: var(--pad); font: 400 clamp(3.8rem, 2.2rem + 7.6vw, 9.4rem)/0.9 var(--hand); white-space: nowrap; }
+.loader__ghost { color: rgba(23, 37, 61, 0.13); }
+/* The water in the name. A second copy of the word, in the sea's colours, seen only through a
+   shape with a wave for its top edge. The shape slides down to where the loading is (__sea)
+   and from side to side (__wave), and inside it the word is moved back by as much each way
+   (__unwave, __unsea), so the word stands still and only the water's edge moves. All four are
+   transforms, run by a transition or an animation: the browser keeps them going on its own
+   while the page is busy building the scene and cannot draw a frame for seconds at a time.
+   (Drawn frame by frame from the script, as it first was, the water stood still at the
+   letters' feet for five seconds and then jumped to the top.) */
+.loader__fill, .loader__sea, .loader__wave, .loader__unwave, .loader__unsea { position: absolute; inset: 0; display: block; }
+.loader__sea { transform: translateY(80%); will-change: transform; }
+.loader__unsea { transform: translateY(-80%); will-change: transform; padding: var(--pad); color: transparent; background: linear-gradient(180deg, #3cc4c9 0%, #1c95ad 46%, #0e5d7f 100%); -webkit-background-clip: text; background-clip: text; }
+.loader__wave { clip-path: polygon(-20.0% 0.76%, -16.5% 1.79%, -13.0% 1.60%, -9.5% 2.28%, -6.0% -0.31%, -2.5% -2.75%, 1.0% -1.58%, 4.5% -1.23%, 8.0% -0.12%, 11.5% 2.92%, 15.0% 2.25%, 18.5% 0.17%, 22.0% -0.18%, 25.5% -2.29%, 29.0% -2.89%, 32.5% 0.16%, 36.0% 1.22%, 39.5% 1.60%, 43.0% 2.75%, 46.5% 0.25%, 50.0% -2.28%, 53.5% -1.59%, 57.0% -1.81%, 60.5% -0.72%, 64.0% 2.59%, 67.5% 2.31%, 71.0% 0.76%, 74.5% 0.47%, 78.0% -2.08%, 81.5% -3.07%, 85.0% -0.39%, 88.5% 0.57%, 92.0% 1.43%, 95.5% 3.08%, 99.0% 0.79%, 102.5% -1.70%, 106.0% -1.43%, 109.5% -2.26%, 113.0% -1.30%, 116.5% 2.13%, 120.0% 2.20%, 120% 400%, -20% 400%); animation: sea-x 2.6s ease-in-out infinite alternate; }
+.loader__unwave { animation: sea-unx 2.6s ease-in-out infinite alternate; }
+@keyframes sea-x { from { transform: translateX(-4.5%); } to { transform: translateX(4.5%); } }
+@keyframes sea-unx { from { transform: translateX(4.5%); } to { transform: translateX(-4.5%); } }
+.loader__bar { width: min(220px, 44vw); height: 1px; background: rgba(20, 18, 14, 0.2); overflow: hidden; }
+.loader__bar span { display: block; height: 100%; background: #12809b; transform-origin: 0 50%; transform: scaleX(0); }
+.loader__step { margin: 14px 0 0; display: flex; gap: 12px; align-items: baseline; justify-content: center; font: 500 10.5px/1 var(--type); letter-spacing: 0.24em; text-transform: uppercase; color: rgba(20, 18, 14, 0.72); min-height: 1em; }
+.loader__count { font-variant-numeric: tabular-nums; color: var(--ink); }
+.loader__fail { display: none; max-width: 30rem; font: 400 15px/1.5 var(--type); color: rgba(20, 18, 14, 0.82); letter-spacing: 0; text-transform: none; }
 .loader.failed .loader__fail { display: block; }
 .loader.failed .loader__step, .loader.failed .loader__bar { display: none; }
+/* (The scene alone, for the tools: no sand under the loader, so it is dark as it was.) */
+html.bare .loader { background: var(--ink); color: var(--cream); }
+html.bare .loader::before { display: none; }
+html.bare .loader .label, html.bare .loader__step { color: var(--cream-dim); }
+html.bare .loader__count { color: var(--cream); }
+html.bare .loader__ghost { color: rgba(243, 239, 230, 0.16); }
+html.bare .loader__bar { background: rgba(243, 239, 230, 0.16); }
+
+/* ------------------------------------------------------------ the curtain, and the spreads */
+
+.cover { position: fixed; inset: 0; z-index: 7; visibility: hidden; opacity: 0; pointer-events: none;
+  background: radial-gradient(110% 90% at 20% 0%, #fbf6ea 0%, #f4ead7 60%, #ecdcc0 100%); }
+
+/* A spread (spreads.js): twice on the way down the frame goes back to being a postcard on the
+   sand, the hero's dive run backwards, and a piece of the offer is set beside it in ink, as the
+   hero's words are. --c-left, --c-right, --c-top, --c-bottom: the resting card's edges. */
+.sp { position: fixed; inset: 0; z-index: 5; visibility: hidden; pointer-events: none; color: var(--ink); }
+.sp.is-on a { pointer-events: auto; }
+.sp__text { container: sp / inline-size; position: absolute; top: 0; bottom: 0; box-sizing: border-box; padding-bottom: 3vh; display: grid; align-content: center; gap: clamp(14px, 2.4vh, 28px); }
+/* The first: words left of the card. The second: words right of it. */
+.sp--walk .sp__text { left: var(--gutter); width: calc(var(--c-left, 50vw) - var(--gutter) - 3.5vw); }
+.sp--beach .sp__text { left: calc(var(--c-right, 50vw) + 3.5vw); right: var(--gutter); }
+.sp__label { display: flex; align-items: baseline; gap: 16px; color: rgba(20, 18, 14, 0.74); }
+.sp__label b { color: var(--ink); }
+/* (Written a little uphill, as the hero's line is, and in its colours: the sea's and the
+   lighter orange, letter by letter, further down with the hero's. It was the pen's dark blue.) */
+.sp__head { font-size: clamp(2.6rem, 0.5rem + 5.5vw, 7.2rem); color: #1c95ad; margin: 0.04em 0; transform: rotate(-2.5deg); transform-origin: 0 60%; }
+.sp__head em { color: #df7646; }
+.sp__mask { display: block; }
+.sp__ln { display: block; white-space: nowrap; }
+/* Under the headline, the thing itself is drawn (round 18, Sam's pick of three layouts, "The
+   Line": the first had a long rule and three rows of label and fact, and he found it
+   "average"). For the walk, its staircase: a level at the railing, twenty-four steps, a level
+   of sand, with a dot that walks down it to where this card is. For the beach, the day: an
+   arc from breakfast to the boat with its sun at the top. Each draws itself as the words come
+   in: spreads.js takes --d from 0 to 1 on the drawing (data-sp-draw), which is the line's
+   dash, the dot's way along it (--way, up to --share of it) and the small parts' fade. The
+   three stations are words laid over the drawing. */
+.spl { position: relative; margin-top: 6px; max-width: 700px; --d: 1; }
+.spl svg { display: block; width: 100%; height: auto; overflow: visible; }
+.spl__sea { fill: none; stroke: rgba(20, 18, 14, 0.36); stroke-width: 1; stroke-dasharray: 1 6; stroke-linecap: round; }
+.spl__path { fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--d)); }
+.spl__tick { fill: none; stroke: rgba(20, 18, 14, 0.4); stroke-width: 1; opacity: var(--d); }
+.spl__dot { fill: #f7efe0; stroke: #12708c; stroke-width: 1.6; opacity: calc(var(--d) * 3); }
+.spl__dot--here { stroke: #cb5d30; }
+.spl__walker { offset-path: var(--way); offset-rotate: 0deg; offset-distance: calc(var(--d) * var(--share) * 100%); fill: #e5804c; opacity: calc(var(--d) * 6); }
+.spl__halo { fill: #e5804c; opacity: 0.26; transform-box: fill-box; transform-origin: center; animation: spl-halo 2.6s ease-in-out infinite; }
+@keyframes spl-halo { 0%, 100% { transform: scale(0.7); opacity: 0.3; } 50% { transform: scale(1.25); opacity: 0.08; } }
+.spl__st { position: absolute; display: grid; align-content: start; gap: 5px; }
+.spl__st b { font: 500 clamp(1.2rem, 1rem + 0.5vw, 1.5rem)/1 var(--type); letter-spacing: -0.005em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.spl__st span { font: 500 10.5px/1.35 var(--type); letter-spacing: 0.18em; text-transform: uppercase; color: rgba(20, 18, 14, 0.7); }
+.spl__st i { font: 500 10.5px/1 var(--type); font-style: normal; letter-spacing: 0.2em; text-transform: uppercase; color: #cb5d30; }
+.spl--walk .spl__st--0 { left: 0; top: 43%; }
+.spl--walk .spl__st--1 { left: 43%; top: 9%; }
+.spl--walk .spl__st--2 { right: 0; bottom: 40%; text-align: right; }
+/* (The day's two ends are written under the ends of its arc, and "all day" inside it.) */
+.spl--beach { display: grid; grid-template-columns: 1fr 1fr; }
+.spl--beach svg { grid-column: 1 / -1; }
+.spl--beach .spl__st span { font: 400 0.98rem/1.32 var(--type); letter-spacing: 0; text-transform: none; color: rgba(20, 18, 14, 0.8); text-wrap: balance; }
+.spl--beach .spl__st--0, .spl--beach .spl__st--2 { position: static; max-width: 82%; margin-top: -16px; }
+.spl--beach .spl__st--2 { justify-self: end; text-align: right; }
+.spl--beach .spl__st--1 { left: 27%; width: 46%; top: 0; padding-top: 12.4%; text-align: center; }
+/* The one sentence under the walk's drawing. */
+.sp__line { margin: 4px 0 0; max-width: 700px; padding-top: 17px; border-top: 1px solid rgba(20, 18, 14, 0.22); font: 400 1.12rem/1.4 var(--type); color: rgba(20, 18, 14, 0.86); }
+/* What it costs and the way in, under the beach's: the price with "/ walker" beside it and the
+   season small under it, and the button at the far end, in line with the drawing's. (Sam: "the
+   price slash a walker, then the month underneath". It was one run of words: the price, "a
+   walker, April to October", the button.) */
+.sp__price { margin: 6px 0 0; max-width: 700px; padding-top: 20px; border-top: 1px solid rgba(20, 18, 14, 0.22); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+.sp__cost { margin: 0; display: grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline; gap: 8px 9px; }
+.sp__cost b { font: 500 2.1rem/1 var(--type); letter-spacing: -0.012em; color: var(--ink); }
+.sp__cost span { font: 400 1.1rem/1 var(--type); color: rgba(20, 18, 14, 0.72); }
+.sp__cost small { grid-column: 1 / -1; font: 500 10.5px/1 var(--type); letter-spacing: 0.2em; text-transform: uppercase; color: rgba(20, 18, 14, 0.7); }
+@media (prefers-reduced-motion: reduce) { .spl__halo { animation: none; } }
+/* In a column too narrow to write on the drawing (a tall screen, or a narrow column on a wide
+   one), its three stations stand in a row under it, and its empty margins are taken back. */
+@container sp (max-width: 500px) {
+  .spl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; margin-top: 0; }
+  .spl svg { grid-column: 1 / -1; margin: -3.4% 0 -5.2%; }
+  .spl .spl__st { position: static; max-width: none; width: auto; margin-top: 0; padding-top: 0; justify-self: stretch; text-align: left; }
+  .spl .spl__st--1 { text-align: center; }
+  .spl .spl__st--2 { text-align: right; }
+  .spl__st b { font-size: 1.08rem; }
+  .spl__st span { font-size: 9px; letter-spacing: 0.12em; }
+  .spl--beach .spl__st span { font-size: 0.8rem; letter-spacing: 0; }
+  .spl__tick { display: none; }
+}
+/* A tall screen: the card low and the words above it, then the card high and the words below. */
+@media (max-aspect-ratio: 85/100) {
+  .sp .sp__text { left: var(--gutter); right: var(--gutter); width: auto; padding: 0; gap: 10px; }
+  .sp--walk .sp__text { top: calc(max(18px, env(safe-area-inset-top)) + 58px); bottom: calc(100% - var(--c-top, 50vh) + 10px); }
+  .sp--beach .sp__text { top: calc(var(--c-bottom, 50vh) + 12px); bottom: max(14px, env(safe-area-inset-bottom)); }
+  .sp__head { font-size: clamp(2.3rem, 11.2vw, 4.2rem); margin: 0.12em 0 0.08em; }
+  .sp__line { margin-top: 0; padding-top: 10px; font-size: 0.98rem; }
+  .sp__price { margin-top: 0; padding-top: 11px; gap: 10px 20px; }
+  .sp__cost { gap: 6px 8px; }
+  .sp__cost b { font-size: 1.6rem; }
+  .sp__price .button { padding: 4px 4px 4px 18px; gap: 12px; }
+}
+/* (A short phone: a little smaller all round, so the words stay between the name and the card.) */
+@media (max-aspect-ratio: 85/100) and (max-height: 720px) {
+  .sp .sp__text { gap: 7px; }
+  .sp__head { font-size: clamp(2rem, 9.4vw, 3.4rem); }
+  .spl { gap: 5px 10px; }
+  .spl__st { gap: 3px; }
+  .spl__st b { font-size: 1rem; }
+  .sp__line { padding-top: 7px; font-size: 0.9rem; line-height: 1.32; }
+  .sp__price { padding-top: 8px; gap: 7px 20px; }
+  .sp__cost { gap: 5px 8px; }
+  .sp__cost b { font-size: 1.42rem; }
+}
 
 /* ------------------------------------------------------------ the frame around the scene */
 
-.hud { position: fixed; z-index: 10; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: max(18px, env(safe-area-inset-top)) var(--gutter) 0; pointer-events: none; text-shadow: var(--shadow); opacity: 0; }
+.hud { position: fixed; z-index: 10; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 44px; padding: max(18px, env(safe-area-inset-top)) var(--gutter) 0; pointer-events: none; color: var(--cream); text-shadow: var(--shadow); opacity: 0; transition: color 0.9s var(--ease), text-shadow 0.9s var(--ease); }
 .hud a { pointer-events: auto; color: inherit; text-decoration: none; }
-.hud__mark { font: 400 22px/1 var(--serif); letter-spacing: 0; }
-.hud__where { margin: 0; display: flex; gap: 14px; font: 500 11px/1 var(--sans); letter-spacing: 0.16em; text-transform: uppercase; font-variant-numeric: tabular-nums; color: var(--cream); }
-.hud__alt { color: var(--accent); min-width: 6.5em; text-align: right; }
+/* The name: the serif, a hairline, and what the firm does in two small lines beside it. */
+.hud__mark { display: flex; align-items: center; gap: 14px; }
+.hud__mark b { font: 400 31px/1 var(--serif); letter-spacing: -0.012em; }
+.hud__mark span { display: grid; gap: 4px; padding: 1px 0 1px 14px; border-left: 1px solid color-mix(in srgb, currentColor 42%, transparent); font: 500 9.5px/1 var(--type); letter-spacing: 0.27em; text-transform: uppercase; }
+.hud__mark span i { font-style: normal; opacity: 0.62; }
+.hud__nav { display: flex; align-items: center; gap: clamp(18px, 2.4vw, 36px); font: 500 11.5px/1 var(--type); letter-spacing: 0.2em; text-transform: uppercase; }
+.hud__nav a { position: relative; padding: 12px 0; }
+.hud__nav a:not(.hud__cta)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 6px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: 100% 50%; transition: transform 0.6s var(--ease); }
+.hud__nav a:not(.hud__cta):hover::after, .hud__nav a:not(.hud__cta):focus-visible::after { transform: scaleX(1); transform-origin: 0 50%; }
+/* The way to book, inside the picture: on a piece of smoked glass (what is behind it, blurred
+   and darkened a little), so it reads on a white evening sky as well as on a dark cliff.
+   Sam, round 20: "because of the lighting, even the button reserve on the top right is not
+   really visible ... make sure it can adapt itself". It was an outline in cream, and cream on
+   a pale sky is nothing. */
+.hud__cta { padding: 12px 18px !important; border: 1px solid rgba(255, 255, 255, 0.34); border-radius: 99px; background: rgba(18, 17, 14, 0.46); -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); color: var(--cream) !important; text-shadow: none; box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.5); transition: background 0.5s var(--ease), color 0.5s var(--ease), border-color 0.5s var(--ease); }
+.hud__cta:hover, .hud__cta:focus-visible { background: var(--cream); color: var(--ink) !important; border-color: var(--cream); text-shadow: none; }
+.hud a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.hud__nav { order: 3; }
+.hud__where { order: 2; margin: 0 auto 0 clamp(18px, 3vw, 48px); display: none; gap: 14px; font: 500 11px/1 var(--type); letter-spacing: 0.16em; font-variant-numeric: tabular-nums; text-transform: uppercase; color: inherit; }
+.hud__alt { color: var(--accent); min-width: 5em; }
+/* On sand (the hero, the ending): ink, the whole menu. In the scene: cream, where you are,
+   and only the way to book. */
+.at-sand .hud { color: var(--ink); text-shadow: none; }
+/* (On the sand screens the way to reserve is on the page itself, so the bar's button is only
+   there inside the picture, where nothing else is. Sam: "it does the same thing as the one on
+   the hero section".) */
+.at-sand .hud__cta { display: none; }
+/* (And the two links stand clear of the leaf that hangs out of the top right corner.) */
+.at-sand .hud__nav { margin-right: clamp(70px, 8.8vw, 150px); }
+.in-scene .hud__where { display: flex; font: 500 11px/1 var(--sans); letter-spacing: 0.16em; font-variant-numeric: tabular-nums; }
+.in-scene .hud__nav { font: 500 11px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; }
+.in-scene .hud__nav a:not(.hud__cta), .in-scene .hud__mark span { display: none; }
 
-/* The altimeter: a rule that draws down the right edge as the camera goes down, a dot per
-   stop, the height beside the marker. */
-.rail { position: fixed; z-index: 10; right: var(--gutter); top: 22vh; bottom: 22vh; width: 1px; pointer-events: none; opacity: 0; }
+/* The altimeter, down the right edge from the railing to the sea, drawn like the scale of an
+   instrument: a hairline, a long tick at each stop and short ones between, all of them faint
+   until the walk has passed them. A ring rides down it with the height beside it, and the
+   two ends are named. One colour (the paper's), and the accent only in the ring's centre.
+   (It was a rule that filled with terracotta and a black dot at each stop.) */
+.rail { position: fixed; z-index: 10; right: var(--gutter); top: 27vh; bottom: 27vh; width: 1px; pointer-events: none; opacity: 0; visibility: hidden; color: var(--cream); }
 .rail__line, .rail__fill { position: absolute; left: 0; top: 0; bottom: 0; width: 1px; }
-.rail__line { background: rgba(243, 239, 230, 0.35); }
-.rail__fill { background: var(--accent); transform-origin: 50% 0; transform: scaleY(0); }
-.rail__stop { position: absolute; left: -3px; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--ink); box-shadow: inset 0 0 0 1px rgba(243, 239, 230, 0.7); transition: background 0.6s var(--ease), box-shadow 0.6s var(--ease); }
-.rail__stop.passed { background: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.rail__mark { position: absolute; left: 0; top: 0; width: 13px; height: 1px; margin-left: -6px; background: var(--cream); }
-.rail__mark span { position: absolute; right: 22px; top: -6px; font: 500 11px/1 var(--sans); letter-spacing: 0.14em; white-space: nowrap; font-variant-numeric: tabular-nums; text-shadow: var(--shadow); }
+/* (Every part has a hair of dark beside it, as if engraved: over the evening's white sky the
+   paper colour alone was lost.) */
+.rail__line { background: rgba(243, 239, 230, 0.34); box-shadow: 1px 0 0 rgba(10, 9, 7, 0.16); }
+.rail__fill { background: var(--cream); box-shadow: 1px 0 0 rgba(10, 9, 7, 0.42); transform-origin: 50% 0; transform: scaleY(0); }
+.rail__tick, .rail__stop { position: absolute; right: 0; height: 1px; background: currentColor; box-shadow: 0 1px 0 rgba(10, 9, 7, 0.4); opacity: 0.4; transition: opacity 0.6s var(--ease), width 0.6s var(--ease); }
+.rail__tick { width: 5px; }
+.rail__stop { width: 11px; }
+.rail__tick.passed { opacity: 0.85; }
+.rail__stop.passed { opacity: 1; width: 15px; }
+.rail__mark { position: absolute; left: 0; top: 0; width: 1px; height: 0; }
+.rail__mark::before { content: ""; position: absolute; left: -6px; top: -6.5px; width: 11px; height: 11px; border: 1px solid var(--cream); border-radius: 50%; background: rgba(18, 17, 14, 0.55); box-shadow: 0 0 0 1px rgba(10, 9, 7, 0.3), 0 0 10px rgba(10, 9, 7, 0.3); }
+.rail__mark::after { content: ""; position: absolute; left: -1.5px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.rail__mark span { position: absolute; right: 26px; top: -7px; font: 500 13px/1 var(--type); letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; text-shadow: 0 0 1px rgba(10, 9, 7, 0.7), 0 1px 4px rgba(10, 9, 7, 0.55), 0 2px 26px rgba(10, 9, 7, 0.4); }
+.rail__end { position: absolute; right: -0.24em; margin: 0; font: 500 9px/1 var(--type); letter-spacing: 0.24em; text-transform: uppercase; white-space: nowrap; opacity: 0.8; text-shadow: 0 0 1px rgba(10, 9, 7, 0.7), 0 1px 4px rgba(10, 9, 7, 0.55), 0 2px 26px rgba(10, 9, 7, 0.4); }
+.rail__end--top { bottom: calc(100% + 18px); }
+.rail__end--foot { top: calc(100% + 18px); }
 
 /* ------------------------------------------------------------ the words */
 
 .words { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
 .words > * { position: absolute; visibility: hidden; }
-.chapter { left: var(--gutter); bottom: clamp(40px, 11vh, 132px); max-width: min(46rem, calc(100vw - 2 * var(--gutter) - 60px)); display: grid; gap: 18px; text-shadow: var(--shadow); }
-.chapter__head { display: flex; align-items: baseline; gap: 18px; }
-.chapter__num { font: italic 400 clamp(2.4rem, 1.8rem + 2vw, 3.6rem)/0.8 var(--serif); color: var(--accent); }
-.chapter .label { color: var(--cream); opacity: 0.9; }
+.words a, .words button { pointer-events: auto; }
 
-.hero { left: var(--gutter); bottom: clamp(48px, 13vh, 150px); max-width: min(52rem, calc(100vw - 2 * var(--gutter))); display: grid; gap: 22px; text-shadow: var(--shadow); }
-.hero .display { font-size: clamp(3rem, 1.6rem + 5.2vw, 7.4rem); }
-.cue { display: flex; align-items: center; gap: 14px; margin: 10px 0 0; font: 500 11px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; }
-.cue i { display: block; width: 56px; height: 1px; background: currentColor; transform-origin: 0 50%; animation: cue 2.6s var(--ease) infinite; }
-@keyframes cue { 0% { transform: scaleX(0); } 55% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+/* The hero: ink on the sand, beside the card. */
+.hero { left: var(--gutter); top: 0; bottom: 0; width: calc(var(--card-left, 50vw) - var(--gutter) - 3.5vw); display: grid; align-content: center; gap: clamp(18px, 2.6vh, 30px); color: var(--ink); padding-bottom: 4vh; box-sizing: border-box; }
+/* (Pen-blue ink, written a little uphill. The measure breaks it after "people" and "the".) */
+.hero .display { font-size: clamp(3.5rem, 0.64rem + 7.4vw, 9.6rem); color: var(--pen); max-width: 4.91em; text-wrap: wrap; margin: 0.06em 0 0.02em; transform: rotate(-3.5deg); transform-origin: 0 60%; }
+.hero .display em { color: #df7646; }
+/* The hero's line is in the sea's colours, as the place's name is in the loader (Sam: "I love
+   the gradient color on the Kelingking word... use the same thing on our headline"), and its
+   word that matters in a lighter orange than the page's, graded the same way, so that it does
+   not sit dark beside it ("adapt that orange, make it a little bit lighter").
+   The colour is each letter's own background, cut to its shape. A hand's letters reach well
+   outside their boxes, and a background stops at the box, so each box is padded out and
+   pulled back in by as much: nothing moves, and the swashes get their colour. The gradient's
+   stops are set for that padded box so the letters take the same part of it as the name does. */
+.hero .display .ch, .hero .display .line, .sp__head .ch { --ink: linear-gradient(180deg, #3cc4c9 8%, #1c95ad 58%, #0e5d7f 116%);
+  padding: 0.5em 0.55em 0.6em; margin: -0.5em -0.55em -0.6em; color: transparent; -webkit-text-fill-color: transparent;
+  background: var(--ink); -webkit-background-clip: text; background-clip: text; }
+.hero .display em .ch, .sp__head em .ch { --ink: linear-gradient(180deg, #f6a968 8%, #e5804c 58%, #cb5d30 116%); }
+.hero .display .line em { color: #df7646; -webkit-text-fill-color: #df7646; }
+/* Light on the line (Sam: "add some kind of lighting on the headline, moving the gradient
+   slowly", "very subtle"). Two things, both in the letters' own background. A soft band of
+   light crosses the whole line now and then: each letter has the band as a second
+   background, moved by the same animation, and starts it later by as much as it stands
+   further right (--x, its place in the line in pixels, set by title-options.js), so the band
+   is in step from one letter to the next and reads as one light passing. And the sea's
+   gradient under it slides down a little and back, so the letters go a shade lighter and
+   darker. Under the line, a soft shadow of it on the sand (a little more of it since round
+   18: Sam, "add just a tiny bit for the shadow"). */
+.hero .display, .sp__head { filter: drop-shadow(0 0.034em 0.038em rgba(22, 62, 82, 0.42)); }
+.hero .display .ch, .sp__head .ch { background-image: linear-gradient(100deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.34) 42%, rgba(255, 255, 255, 0.34) 58%, rgba(255, 255, 255, 0) 100%), var(--ink);
+  background-size: 240px 100%, 100% 118%; background-repeat: no-repeat; background-position: -260px 0, 0 0;
+  animation: title-light 11s linear infinite; animation-delay: calc(var(--x, 0) * 1.9ms + 2.5s); }
+@keyframes title-light {
+  0% { background-position: -260px 0, 0 0; }
+  26% { background-position: 1240px 0, 0 55%; }
+  50% { background-position: 1240px 0, 0 100%; }
+  100% { background-position: 1240px 0, 0 0; }
+}
+.hero .display em::after, .sp__head em::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 16' preserveAspectRatio='none'%3E%3Cpath d='M3 11 C 40 4 110 3 197 7' fill='none' stroke='%23df7646' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M30 13.5 C 80 9 140 8.5 186 11' fill='none' stroke='%23df7646' stroke-width='1.6' stroke-linecap='round' opacity='.55'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+/* (The stroke under the word can be drawn: a clip opened from the left, --u from 0 to 1.) */
+.hero .display em::after, .sp__head em::after { clip-path: inset(-30% calc((1 - var(--u, 1)) * 100%) -30% -6%); }
+.hero .body { color: rgba(20, 18, 14, 0.82); max-width: 29rem; }
+.hero__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 30px; margin-top: 6px; }
+/* "Scroll into the postcard": a small line on the sand under the card's lower left corner,
+   set along its edge, with an arrow drawn up into the picture. It is set as the card's own
+   caption is, just above it (small capitals, spaced, medium weight, the same ink), so it reads
+   as the next line of the card and not as words laid over the page. (Sam, round 20: "it feels
+   a little bit disconnected from the rest ... a text overlay that doesn't match much ... more
+   weight". Before: the subtitle's light sentence case, and before that the hand, in the pen's
+   blue, the headline's orange and the sea's colours in turn.) The arrow keeps the sea's colours. */
+.cue { position: absolute; left: calc(var(--card-left, 50vw) - var(--gutter) + 5.4vw); top: calc(var(--card-bottom, 80vh) + 22px); display: flex; align-items: center; gap: 16px; margin: 0; white-space: nowrap; font: 500 12px/1 var(--type); letter-spacing: 0.22em; text-transform: uppercase; color: #3b342a; text-shadow: 0 1px 0 rgba(255, 250, 238, 0.5); rotate: -6deg; transform-origin: 0 50%; }
+.cue__arrow { flex: none; width: 44px; height: 19px; overflow: visible; fill: none; stroke: url(#cue-ink); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; animation: cue 2.8s ease-in-out infinite; }
+@keyframes cue { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(8px, -3px); } }
 
-/* The end: over the last frame, on a cream card (the one light surface on the page). */
-.end { left: var(--gutter); bottom: clamp(24px, 6vh, 72px); }
-.end__card { background: rgba(243, 239, 230, 0.94); color: var(--ink); padding: clamp(24px, 3.2vw, 44px); max-width: 36rem; display: grid; gap: 16px; box-shadow: 0 30px 80px -30px rgba(10, 9, 7, 0.55); }
-.end__card .label { color: rgba(18, 17, 14, 0.62); }
-.end__card .display { font-size: clamp(2.6rem, 1.6rem + 3.4vw, 5rem); }
-.end__card .display em { color: var(--accent-deep); }
-.end__card .body { color: rgba(18, 17, 14, 0.72); }
-.end__actions { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-top: 6px; }
-.button { pointer-events: auto; appearance: none; border: 0; cursor: pointer; background: var(--ink); color: var(--cream); padding: 15px 22px 14px; font: 500 11px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; transition: background 0.5s var(--ease); }
-.button:hover, .button:focus-visible { background: var(--accent-deep); }
-.end__credits { pointer-events: auto; margin: 10px 0 0; padding-top: 16px; border-top: 1px solid rgba(18, 17, 14, 0.14); font: 400 11.5px/1.6 var(--sans); color: rgba(18, 17, 14, 0.6); }
-.end__credits a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+/* The notes on the way down: one thing each, each in its own place and at its own size. They
+   are inside the picture, so their type is clean, and it is all the one sans: the line large
+   and tight, its word that matters in the accent, the tag and the sentence small. (The lines
+   were in the serif, with that word in italic, until Sam asked for a sans here. The hand is
+   only for the paper.) */
+.note { display: grid; gap: clamp(12px, 1.8vh, 20px); text-shadow: var(--shadow); }
+/* (The heading has only the close shadow, not the note's wide soft one: its lines are inside
+   masks, for their reveal, and a mask cuts a 30 px glow off square a few pixels out from the
+   letters. That square was hidden while the dark patch behind a note was strong. With the
+   patch behind "We leave at first light" lightened, Sam saw it: "I see the straight edges ...
+   even though it's super subtle ... it bothers me." The soft darkening behind a heading is the
+   note's round patch alone now, which fades to nothing with no edge.) */
+.note .display { font-family: var(--type); font-weight: 500; text-shadow: 0 1px 2px rgba(10, 9, 7, 0.3); }
+.note .display em { font-style: normal; display: inline; }
+/* (A clean face keeps to its line box: a tight mask, and the lines travel 150% of their height, which takes the tails of their letters clear of it.) */
+.note .line-mask { clip-path: inset(-0.1em -0.25em -0.16em -0.25em); }
+.note .label { font: 500 11px/1.3 var(--sans); letter-spacing: 0.2em; }
+.note .body { font: 400 clamp(0.95rem, 0.9rem + 0.2vw, 1.06rem)/1.55 var(--sans); }
+/* A soft dark patch behind each, so the words read over sky, sea and scrub alike. */
+/* The dark behind a note, so that white words read on whatever the scene has there. It is the
+   shape of the words' own block, even all the way across it, and goes to nothing in every
+   direction as a blur does, with no line anywhere that an eye can find: the block itself in
+   the dark's colour, rounded, and round it a shadow of the same colour as wide as its blur
+   (so the two meet without a step). --dark: how dark. --soft: how far it takes to fade.
+   (Round 18. It was an oval that faded in three straight stretches: its corners, where a
+   note's small lines are, got nearly nothing, and its ends could be seen. Sam, on "Stay until
+   the light turns": "darker behind the white text, but we don't see the straight edge".) */
+.note::before { content: ""; position: absolute; inset: 9% 5%; z-index: -1; border-radius: 30% / 44%; --dark: 0.27; --soft: clamp(44px, 5.2vw, 92px);
+  background: rgba(12, 11, 9, var(--dark)); box-shadow: 0 0 var(--soft) var(--soft) rgba(12, 11, 9, var(--dark)); opacity: 0; transition: opacity 1.2s var(--ease); pointer-events: none; }
+.note.is-on::before { opacity: 1; }
+/* (Over the sand, with its bright ripples, a wider one. It was much deeper, 0.7 at its middle,
+   and Sam saw it as a dark glow behind the words.) */
+/* (Lighter and wider behind the words on the beach: Sam could still make out "that dark
+   circle, even though it's smooth".) */
+.note.on-light::before { --dark: 0.12; --soft: clamp(60px, 7.4vw, 132px); }
+.note.on-light .body { color: var(--cream); }
+.note .label { display: flex; align-items: baseline; gap: 14px; color: var(--cream); }
+.note .label b { position: relative; padding-left: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.note .label b::before { content: ""; position: absolute; left: 0; top: 50%; width: 12px; height: 1px; background: var(--accent); }
+.note .label span { opacity: 0.86; }
+.note--xl .display { font-size: clamp(2.3rem, 0.6rem + 5.6vw, 7.6rem); line-height: 0.96; letter-spacing: -0.035em; margin-left: -0.045em; }
+.note--m .display { font-size: clamp(1.9rem, 1rem + 2.1vw, 3.3rem); line-height: 1; letter-spacing: -0.03em; }
+.at-c .display { margin-left: 0; }
+.note--xl .body { max-width: 28rem; }
+.at-bl { left: var(--gutter); bottom: clamp(36px, 8.5vh, 104px); max-width: min(70rem, calc(100vw - 2 * var(--gutter) - 80px)); }
+.at-r { right: calc(var(--gutter) + 72px); top: 50%; translate: 0 -50%; width: min(24rem, 30vw); padding-left: 22px; }
+/* (On the left, half way up: over the open sea on the way down the steps.) */
+.at-l { left: var(--gutter); top: 50%; translate: 0 -50%; width: min(23rem, 27vw); padding-left: 22px; }
+/* The thin rule down a side note's left edge. It is drawn down as the words come in and goes
+   with them, drawn back up and fading. (It was the block's border, so it stood there alone
+   until the block was put away, after the words had left: Sam, round 19, "when the text
+   disappears, the line should disappear smoothly along the text".) */
+.at-l::after, .at-r::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: rgba(243, 239, 230, 0.5); transform-origin: 50% 0; transform: scaleY(0); opacity: 0; transition: transform 0.45s var(--ease), opacity 0.4s linear; pointer-events: none; }
+.at-l.is-on::after, .at-r.is-on::after { transform: scaleY(1); opacity: 1; transition: transform 1.3s var(--ease) 0.12s, opacity 0.5s linear 0.12s; }
+/* (The dark behind it is less than half of what the other notes have: over the deep blue of
+   the sea here the words read without it. Sam, round 18: "remove at least fifty percent the
+   dark background behind it.") */
+.note.at-l::before { --dark: 0.12; }
+.at-c { left: 50%; translate: -50% 0; bottom: clamp(44px, 12vh, 150px); width: min(64rem, calc(100vw - 2 * var(--gutter))); justify-items: center; text-align: center; }
+/* Over the sand at noon (a light picked by hand on the beach): dark ink, no veil. In the
+   page's own evening, and in any other light, the sand is dark enough for cream. */
+.bright-light .note.on-light { color: var(--ink); text-shadow: none; }
+.bright-light .note.on-light::before { display: none; }
+.bright-light .note.on-light .label { color: var(--ink-dim); }
+.bright-light .note.on-light .label b { color: var(--ink); }
+.bright-light .note.on-light .label b::before { background: var(--accent-deep); }
+.bright-light .note.on-light .display em { color: var(--accent-deep); }
+.bright-light .note.on-light .body { color: var(--ink-dim); }
 
-/* Over bright sand: dark ink, no scrim (the light-surface side of the page). */
-.chapter.on-light { color: var(--ink); text-shadow: none; }
-.chapter.on-light .label { color: rgba(18, 17, 14, 0.7); }
-.chapter.on-light .body { color: rgba(18, 17, 14, 0.74); }
-.chapter.on-light .display em, .chapter.on-light .chapter__num { color: var(--accent-deep); }
+/* The foot of the page, on the sand under the card's back. */
+.foot { left: var(--gutter); right: var(--gutter); bottom: max(22px, env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: center; gap: 24px; text-align: center; color: rgba(20, 18, 14, 0.8); font: 500 10.5px/1.4 var(--type); letter-spacing: 0.2em; text-transform: uppercase; }
+.foot p { margin: 0; color: var(--ink); }
+/* (The map's credit stays, small: the terrain is made from OpenStreetMap's data.) */
+.foot p span { margin-left: 18px; padding-left: 18px; border-left: 1px solid rgba(20, 18, 14, 0.3); color: rgba(20, 18, 14, 0.62); }
+.foot a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+/* ------------------------------------------------------------ scene choices on the beach */
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* They hang under the firm's name at the top left, their left edges on its left edge, the bar
+   of light first and what a drag does under it. (Sam, round 21: at the bottom right they felt
+   "out of place ... under the name of the company and the coordinates, left align, and make
+   sure the spacing is clean".) */
+.scene-controls { position: fixed; z-index: 11; left: var(--gutter); top: calc(max(18px, env(safe-area-inset-top)) + 44px + 16px); display: grid; justify-items: start; gap: 8px; opacity: 0; visibility: hidden; color: var(--cream); }
+/* The time of day, on the beach: four choices in one bar of smoked glass, the one that is on
+   as a light chip in it. (It was bare cream words with a line under one of them, which the
+   evening's pale sand and sky swallowed: Sam did not notice it was a control.) */
+.time-of-day { display: flex; align-items: center; gap: 2px; margin: 0; padding: 4px 4px 4px 18px; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 99px; background: rgba(18, 17, 14, 0.44); -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); box-shadow: 0 12px 30px -14px rgba(0, 0, 0, 0.55); }
+.time-of-day::before { content: "Light"; margin-right: 8px; font: 500 10.5px/1 var(--sans); letter-spacing: 0.22em; text-transform: uppercase; color: rgba(243, 239, 230, 0.66); }
+.time-of-day label { position: relative; cursor: pointer; }
+.time-of-day input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.time-of-day span { display: grid; place-items: center; min-height: 38px; padding: 0 14px; border-radius: 99px; font: 500 11px/1 var(--sans); letter-spacing: 0.16em; text-transform: uppercase; color: rgba(243, 239, 230, 0.86); transition: color 0.4s var(--ease), background 0.4s var(--ease); }
+.time-of-day label:hover span { color: #fff; background: rgba(255, 255, 255, 0.12); }
+.time-of-day input:checked + span { color: var(--ink); background: var(--cream); }
+.time-of-day input:focus-visible + span { outline: 2px solid var(--cream); outline-offset: 2px; }
+/* (And under it, on glass of its own, what a drag does here and the way back.) */
+.beach-look { display: flex; align-items: center; gap: 12px; padding: 0 16px; min-height: 34px; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 99px; background: rgba(18, 17, 14, 0.38); -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); font: 400 11.5px/1.4 var(--sans); color: rgba(243, 239, 230, 0.9); }
+.beach-look[hidden] { display: none; }
+.look-reset { cursor: pointer; border: 0; border-bottom: 1px solid currentColor; padding: 3px 0; background: none; color: inherit; font: inherit; }
+.look-reset:focus-visible { outline: 2px solid var(--cream); outline-offset: 4px; }
+.look-reset:disabled { opacity: .5; cursor: default; border-bottom-color: transparent; }
+.lighting-dissolve { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; object-fit: fill; }
 
 /* ------------------------------------------------------------ small screens */
 
 @media (max-width: 720px) {
-  .hud__where .hud__lon, .hud__where .hud__lat { display: none; }
+  .hud__mark span, .hud__nav a:not(.hud__cta), .hud__where .hud__lon, .hud__where .hud__lat { display: none; }
+  .hud__mark b { font-size: 26px; }
+  .hud__cta { padding: 11px 15px !important; }
+  /* (A narrow screen: the bar without its own name, and closer chips, so all four fit.) */
+  .scene-controls { top: calc(max(18px, env(safe-area-inset-top)) + 44px + 10px); gap: 6px; }
+  .time-of-day { padding-left: 4px; }
+  .time-of-day::before { display: none; }
+  .time-of-day span { min-height: 36px; padding: 0 12px; letter-spacing: 0.14em; }
   .rail { right: auto; bottom: auto; left: 0; top: 0; width: 100vw; height: 2px; }
   .rail__line, .rail__fill { top: 0; bottom: auto; left: 0; right: 0; width: auto; height: 2px; }
-  .rail__line { background: rgba(243, 239, 230, 0.2); }
+  .rail__line { background: rgba(243, 239, 230, 0.2); box-shadow: none; }
   .rail__fill { transform-origin: 0 50%; transform: scaleX(0); }
-  .rail__stop, .rail__mark { display: none; }
-  .chapter { bottom: max(28px, calc(env(safe-area-inset-bottom) + 20px)); gap: 12px; }
-  .chapter__head { gap: 12px; }
-  .hero { bottom: max(36px, calc(env(safe-area-inset-bottom) + 24px)); }
-  .end { right: var(--gutter); bottom: max(16px, env(safe-area-inset-bottom)); }
-  .scrim { background: linear-gradient(to top, rgba(12, 11, 9, 0.66) 0%, rgba(12, 11, 9, 0.3) 34%, rgba(12, 11, 9, 0) 58%); }
+  .rail__stop, .rail__tick, .rail__mark, .rail__end { display: none; }
+  .at-bl { bottom: max(26px, calc(env(safe-area-inset-bottom) + 18px)); max-width: calc(100vw - 2 * var(--gutter)); }
+  .at-r, .at-l { right: var(--gutter); left: var(--gutter); top: auto; bottom: max(26px, calc(env(safe-area-inset-bottom) + 18px)); translate: none; width: auto; padding-left: 16px; }
+  .at-c { bottom: max(30px, calc(env(safe-area-inset-bottom) + 22px)); }
+  .note--xl .display { font-size: clamp(2.2rem, 11vw, 3.5rem); }
+  .foot { flex-direction: column; align-items: center; gap: 8px; font-size: 9px; letter-spacing: 0.16em; }
+  .foot p span { margin-left: 10px; padding-left: 10px; }
+}
+
+/* A tall screen: the words above the card, the way in below it. */
+@media (max-aspect-ratio: 85/100) {
+  .hero { left: var(--gutter); right: var(--gutter); width: auto; top: calc(max(18px, env(safe-area-inset-top)) + 54px); bottom: auto; height: calc(var(--card-top, 46vh) - max(18px, env(safe-area-inset-top)) - 62px); padding: 0; gap: 12px; }
+  .hero .display { font-size: clamp(2.76rem, 14.2vw, 5.5rem); max-width: none; margin: 0.2em 0 0.16em; }
+  .hero .body { font-size: 0.98rem; line-height: 1.5; }
+  .hero__actions { position: absolute; left: 0; right: 0; top: calc(var(--card-bottom, 80vh) - max(18px, env(safe-area-inset-top)) - 54px + 16px); margin: 0; justify-content: space-between; flex-wrap: nowrap; }
+  .hero__actions .button { padding: 4px 4px 4px 18px; gap: 12px; }
+  .button::after { width: 32px; height: 32px; }
+  .cue { left: auto; right: 8px; top: calc(var(--card-bottom, 80vh) - max(18px, env(safe-area-inset-top)) - 54px + 26px); font-size: 11px; gap: 9px; rotate: -5deg; transform-origin: 100% 50%; }
+  .cue__arrow { width: 32px; height: 14px; rotate: 100deg; }
+  /* The back of the card stands upright: the message, then the lines to fill in. */
+  .back__in { grid-template-columns: 1fr; grid-template-rows: auto 1fr; padding: 8.5cqh 7cqw 5cqh; row-gap: 3.4cqh; }
+  .back__in::before { display: none; }
+  .back__head { top: 3.4cqh; font-size: max(9px, 2.6cqw); }
+  .back__msg { padding: 0; gap: 2cqh; align-content: start; }
+  .back__note { font-size: 5.3cqw; }
+  /* (Room for the stamp: the note runs round it.) */
+  .back__note::before { content: ""; float: right; width: 47cqw; height: 27cqw; }
+  .wide-only { display: none; }
+  .hero__actions { padding-right: 4px; }
+  .back__plan { display: none; }
+  .back__price { padding-top: 1.6cqh; gap: 1cqh 1.6cqw; font-size: max(11px, 3.1cqw); }
+  .back__price b { font-size: 5cqw; }
+  .back__price small { flex-basis: 100%; margin-left: 0; font-size: max(9px, 2.3cqw); letter-spacing: 0.16em; }
+  .back__addr { padding: 0; gap: 1.5cqh; align-content: end; position: static; }
+  .back__addr .button { margin-top: 0.6cqh; padding: 4px 4px 4px 18px; gap: 12px; }
+  .back__to { font-size: 6cqw; }
+  .field span { font-size: max(9px, 2.5cqw); }
+  .field input, .field select { font-size: max(20px, 5.6cqw); min-height: 26px; }
+  .back__small { font-size: max(10.5px, 2.9cqw); min-height: 0; }
+  .stamp { right: 6.5cqw; top: 7.4cqh; width: 40cqw; height: 28cqw; }
+  .stamp__paper { width: 20cqw; }
+  .stamp__mark { right: 9cqw; top: 3.4cqw; width: 34cqw; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cue i { animation: none; transform: scaleX(1); }
+  .cue__arrow { animation: none; }
+  .loader__wave, .loader__unwave { animation: none; }
+  .hero .display .ch, .fx { animation: none; }
 }
 
-/* Scene choices sit beneath the mark, clear of the chapter and the altimeter. */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.scene-controls { position: fixed; z-index: 11; left: var(--gutter); top: max(54px, calc(env(safe-area-inset-top) + 44px)); opacity: 0; color: var(--cream); }
-.time-of-day { display: flex; margin: 0; padding: 0 7px; border: 1px solid rgba(243,239,230,.2); background: rgba(18,17,14,.58); }
-.time-of-day label { position: relative; cursor: pointer; }
-.time-of-day input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.time-of-day span { display: grid; place-items: center; min-height: 44px; padding: 0 12px; font: 500 11px/1 var(--sans); letter-spacing: .03em; color: rgba(243,239,230,.7); }
-.time-of-day input:checked + span { color: var(--cream); box-shadow: inset 0 -2px var(--accent); }
-.time-of-day input:focus-visible + span { outline: 2px solid var(--cream); outline-offset: -4px; }
-.beach-look { display: flex; align-items: center; gap: 12px; margin-top: 6px; padding-left: 4px; font: 400 11px/1.4 var(--sans); text-shadow: var(--shadow); }
-.beach-look[hidden] { display: none; }
-.look-reset { cursor: pointer; border: 0; border-bottom: 1px solid currentColor; padding: 10px 0; background: none; color: inherit; font: inherit; }
-.look-reset:focus-visible { outline: 2px solid var(--cream); outline-offset: 4px; }
-.lighting-dissolve { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; object-fit: fill; }
-.dim-light .chapter.on-light { color: var(--cream); text-shadow: var(--shadow); }
-.dim-light .chapter.on-light .label { color: var(--cream); }
-.dim-light .chapter.on-light .body { color: var(--cream-dim); }
-.dim-light .chapter.on-light .display em, .dim-light .chapter.on-light .chapter__num { color: var(--accent); }
-@media (max-width: 420px) { .time-of-day span { padding: 0 11px; } .look-reset { min-height: 44px; } }
+/* ------------------------------------------------------------ v36 */
 
-.look-reset:disabled { opacity: .5; cursor: default; border-bottom-color: transparent; }
+/* The credits at the boat, over the scene and not on sand: cream, with the notes' shadow, right
+   of the last note's words. */
+.foot--scene { left: auto; right: var(--gutter); justify-content: flex-end; text-align: right; color: var(--cream-dim); text-shadow: var(--shadow); font-size: 9.5px; }
+.foot--scene p { color: var(--cream); }
+.foot--scene p span { color: var(--cream-dim); border-left-color: rgba(243, 239, 230, 0.36); }
+/* (It sits over the evening sea's glitter, so the credits get the same glass pill as the
+   lighting buttons to read on.) */
+.foot--scene { padding: 9px 18px; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 99px; background: rgba(18, 17, 14, 0.38); -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); text-shadow: none; }
+.foot--scene p span { color: var(--cream); }
+@media (max-width: 720px) {
+  /* (At the bottom of a phone it covered the last note's words. Up here, under the lighting
+     buttons and "Drag to look around", there is only sky.) */
+  .foot--scene { top: calc(max(18px, env(safe-area-inset-top)) + 44px + 10px + 94px); bottom: auto; border-radius: 14px; padding: 9px 12px; }
+}
+@media (max-width: 720px) {
+  .foot--scene { left: var(--gutter); right: var(--gutter); justify-content: center; text-align: center; font-size: 8.5px; }
+}
 
-html.scroll #stage:focus { outline: none; }
-html.scroll #stage:focus-visible { outline: 2px solid rgba(243,239,230,.65); outline-offset: -2px; }
+/* ------------------------------------------------------------ v35 stage 8 in V36: the Sound switch */
+/* In the top bar, at the right, on the same smoked glass as the light bar: the scene controls
+   only come up on the beach, and the sound belongs to the whole walk. Only in the scene, like
+   the height and the clock, so nothing is written round the card. */
+.hud .sound-toggle { order: 3; display: none; align-items: center; gap: 8px; box-sizing: border-box; height: 38px; margin: 0; padding: 0 16px 0 13px; pointer-events: auto; cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 99px; background: rgba(18, 17, 14, 0.44); -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); color: rgba(243, 239, 230, 0.9); font: 500 11px/1 var(--sans); letter-spacing: 0.16em; text-transform: uppercase; text-shadow: none; transition: color 0.4s var(--ease), background 0.4s var(--ease); }
+.in-scene .hud .sound-toggle { display: flex; }
+.sound-toggle svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.sound-toggle .spk { fill: currentColor; stroke: none; }
+.sound-toggle .on { display: none; }
+.hud .sound-toggle:hover { color: #fff; background: rgba(40, 38, 33, 0.5); }
+.hud .sound-toggle[aria-pressed="true"] { color: var(--ink); background: var(--cream); border-color: var(--cream); }
+.sound-toggle[aria-pressed="true"] .on { display: block; }
+.sound-toggle[aria-pressed="true"] .off { display: none; }
+.sound-toggle:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
+@media (max-width: 720px) {
+  .hud .sound-toggle { width: 38px; padding: 0; justify-content: center; }
+  .sound-toggle span { display: none; }
+}

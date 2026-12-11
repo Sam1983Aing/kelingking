@@ -1,3 +1,5 @@
+import { COASTAL_LIGHT_PARS } from './coastal-light.js';
+
 // GLSL for the atmosphere, after Sebastien Hillaire, "A Scalable and Production Ready Sky and
 // Atmosphere Rendering Technique" (EGSR 2020), with the transmittance parameterisation from
 // Eric Bruneton's "Precomputed Atmospheric Scattering" (2008, 2017 version).
@@ -297,6 +299,10 @@ ${MS_LOOKUP}
 ${AP_LAYOUT}
 uniform vec3 uSunDirW;
 uniform float uCamR;
+#ifdef COASTAL_LIGHT
+uniform vec3 uSunE, uSunIrr;
+${COASTAL_LIGHT_PARS}
+#endif
 uniform vec3 uCamFwd;      // camera basis in world space, right and up scaled by tan(half fov)
 uniform vec3 uCamRight;
 uniform vec3 uCamUp;
@@ -328,6 +334,9 @@ void main() {
     L += T * (S - S * sT) / max(e, vec3(1e-7));
     T *= sT;
   }
+#ifdef COASTAL_LIGHT
+  L += coastLightAt(uv, dist * 1000.0) / max(uSunE, vec3(1e-6));
+#endif
   gl_FragColor = vec4(L, dot(T, vec3(1.0 / 3.0)));
 }
 `;

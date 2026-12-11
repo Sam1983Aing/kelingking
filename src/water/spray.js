@@ -58,52 +58,76 @@ void main() {
       gl_PointSize = 12.0; vColor = vec4(1.0, 1.0, 0.0, bc.tau); vWorld = pos; return;
     }
     if (bc.on < 0.5 || bc.H < 0.4) { kill(); return; }
-    // When this particle leaves the wave: a stage, and so an age now.
-    float tauE = kind < 0.5 ? mix(0.18, 0.72, aSeed.x) : kind < 1.5 ? mix(0.02, 0.45, aSeed.x) : mix(0.74, 0.89, aSeed.x);
-    float speed = bc.L / uPeriod * waveRate(uTime); // the same varying clock as the crest
-    float age = (bc.tau - tauE) * 8.0 / speed;
-    float life = kind < 0.5 ? mix(0.7, 1.5, aSeed.y) : kind < 1.5 ? mix(1.2, 2.6, aSeed.y) : mix(0.85, 1.7, aSeed.y);
-    if (age < 0.0 || age > life) { kill(); return; }
-    // Where the lip was then: the crest stood further out by what it has travelled since.
-    vec2 pcE = bc.pc + bc.n * (bc.tau - tauE) * 8.0;
-    float vE = kind < 0.5 ? 0.44 : kind < 1.5 ? 0.25 : 0.45;
-    float tauP = kind < 1.5 ? tauE : 0.76;
-    vec4 pr = breakerProfile(vE, tauP, bc.H, bc.Lb, bc.Lf, bc.xMax);
-    vec2 pm = pcE - bc.n * pr.x;
-    float y0 = bc.hC - bc.H + pr.y;
-    vec3 fwd = vec3(-bc.n.x, 0.0, bc.n.y);
-    vec3 side = vec3(bc.n.y, 0.0, bc.n.x);
-    // Scattered along the beach and across the lip, so the columns of the ribbon do not show.
-    vec3 p0 = vec3(pm.x, y0, -pm.y) + side * (fract(aSeed.z * 7.13 + aSeed.w * 3.7) - 0.5) * 1.8 + fwd * (fract(aSeed.x * 5.3) - 0.5) * 0.6;
-    vec3 vel;
-    float g = G;
-    if (kind < 0.5) {         // flung off the lip
-      // The lip is thrown forward faster than the crest travels.
-      vel = fwd * speed * mix(1.0, 1.35, aSeed.w) + vec3(0.0, mix(0.6, 3.2, aSeed.z), 0.0) + side * (aSeed.x - 0.5) * 1.2;
-      size = mix(0.3, 0.8, aSeed.w);         // a puff of droplets
-      alpha = 0.8; mist = 0.2;
-    } else if (kind < 1.5) {  // feathering off the crest: rises with it, the offshore wind holds it back
-      vel = fwd * speed * mix(0.45, 0.85, aSeed.w) + vec3(0.0, mix(1.2, 3.5, aSeed.z), 0.0) + side * (aSeed.x - 0.5) * 1.5;
-      g = 5.0;               // fine spray: the air holds it up a little
-      size = mix(0.15, 0.4, aSeed.w);
-      alpha = 0.7; mist = 0.35;
-    } else {                  // thrown up where the lip lands
-      // Keep the impact spray close to the travelling break. Tall, long-lived puffs
-      // looked like separate smoke columns on the left and right of the forming wave.
-      float kick = aSeed.z * aSeed.z;
-      vel = fwd * speed * mix(0.55, 1.15, aSeed.w) + vec3(0.0, mix(2.5, 6.0, kick) * clamp(bc.H / 1.5, 0.5, 1.5), 0.0) + side * (aSeed.x - 0.5) * 2.8;
-      g = mix(G, 6.0, step(0.6, aSeed.y));     // the finer part of it hangs in the air
-      size = mix(0.45, 1.15, aSeed.w);
-      alpha = 0.65; mist = mix(0.35, 0.7, step(0.6, aSeed.y));
+    bool foamClot = kind > 0.5 && kind < 1.5 && aSeed.w > 0.13;
+    if (foamClot) {
+      // Air caught at the exposed ridge rises briefly and tumbles down its front.
+      // Emit from the water crest itself: later in the throw the folded ribbon is below it.
+      if (bc.tau <= 0.10 || bc.tau >= 1.07) { kill(); return; }
+      float rate = bc.L / uPeriod * waveRate(uTime);
+      float cycles = bc.tau * (4.0 + 2.0 * aSeed.w) + aSeed.y;
+      float age = fract(cycles);
+      float duration = 8.0 / (rate * (4.0 + 2.0 * aSeed.w));
+      float t = age * duration;
+      vec2 tangent = vec2(-bc.n.y, bc.n.x);
+      float crestLift = smoothstep(0.10, 0.43, bc.tau) * (1.0 - smoothstep(0.81, 1.07, bc.tau));
+      vec2 source = bc.pc + tangent * (aSeed.z - 0.5) * 1.06;
+      float tuft = vnoise(source * 0.88 + bc.tau * vec2(-0.5, 1.5));
+      vec2 parcel = source - bc.n * (0.07 + 0.19 * aSeed.y + (0.12 + 0.33 * aSeed.x) * rate * t);
+      float lift = mix(0.35, 1.38, aSeed.x) * t - 2.9 * t * t;
+      float top = bc.hC + (0.015 + 0.055 * tuft) * bc.H;
+      pos = vec3(parcel.x, top + lift, -parcel.y);
+      float broken = smoothstep(0.26, 0.70, tuft);
+      size = mix(0.10, 0.29, aSeed.z) * mix(0.78, 1.34, age);
+      alpha = crestLift * (0.33 + 0.65 * broken);
+      mist = -0.22; ageShare = age;
+    } else {
+      // When this particle leaves the wave: a stage, and so an age now.
+      float tauE = kind < 0.5 ? mix(0.18, 0.72, aSeed.x) : kind < 1.5 ? mix(0.02, 0.45, aSeed.x) : mix(0.74, 0.89, aSeed.x);
+      float speed = bc.L / uPeriod * waveRate(uTime); // the same varying clock as the crest
+      float age = (bc.tau - tauE) * 8.0 / speed;
+      float life = kind < 0.5 ? mix(0.7, 1.5, aSeed.y) : kind < 1.5 ? mix(1.2, 2.6, aSeed.y) : mix(0.85, 1.7, aSeed.y);
+      if (age < 0.0 || age > life) { kill(); return; }
+      // Where the lip was then: the crest stood further out by what it has travelled since.
+      vec2 pcE = bc.pc + bc.n * (bc.tau - tauE) * 8.0;
+      float vE = kind < 0.5 ? 0.44 : kind < 1.5 ? 0.25 : 0.45;
+      float tauP = kind < 1.5 ? tauE : 0.76;
+      vec4 pr = breakerProfile(vE, tauP, bc.H, bc.Lb, bc.Lf, bc.xMax);
+      vec2 pm = pcE - bc.n * pr.x;
+      float y0 = bc.hC - bc.H + pr.y;
+      vec3 fwd = vec3(-bc.n.x, 0.0, bc.n.y);
+      vec3 side = vec3(bc.n.y, 0.0, bc.n.x);
+      // Scattered along the beach and across the lip, so the columns of the ribbon do not show.
+      vec3 p0 = vec3(pm.x, y0, -pm.y) + side * (fract(aSeed.z * 7.13 + aSeed.w * 3.7) - 0.5) * 1.8 + fwd * (fract(aSeed.x * 5.3) - 0.5) * 0.6;
+      vec3 vel;
+      float g = G;
+      if (kind < 0.5) {         // flung off the lip
+        // The lip is thrown forward faster than the crest travels.
+        vel = fwd * speed * mix(1.0, 1.35, aSeed.w) + vec3(0.0, mix(0.6, 3.2, aSeed.z), 0.0) + side * (aSeed.x - 0.5) * 1.2;
+        size = mix(0.3, 0.8, aSeed.w);         // a puff of droplets
+        alpha = 0.8; mist = 0.2;
+      } else if (kind < 1.5) {  // feathering off the crest: rises with it, the offshore wind holds it back
+        vel = fwd * speed * mix(0.45, 0.85, aSeed.w) + vec3(0.0, mix(1.2, 3.5, aSeed.z), 0.0) + side * (aSeed.x - 0.5) * 1.5;
+        g = 5.0;               // fine spray: the air holds it up a little
+        size = mix(0.15, 0.4, aSeed.w);
+        alpha = 0.7; mist = 0.35;
+      } else {                  // thrown up where the lip lands
+        // Keep the impact spray close to the travelling break. Tall, long-lived puffs
+        // looked like separate smoke columns on the left and right of the forming wave.
+        float kick = aSeed.z * aSeed.z;
+        vel = fwd * speed * mix(0.55, 1.15, aSeed.w) + vec3(0.0, mix(2.5, 6.0, kick) * clamp(bc.H / 1.5, 0.5, 1.5), 0.0) + side * (aSeed.x - 0.5) * 2.8;
+        g = mix(G, 6.0, step(0.6, aSeed.y));     // the finer part of it hangs in the air
+        size = mix(0.45, 1.15, aSeed.w);
+        alpha = 0.65; mist = mix(0.35, 0.7, step(0.6, aSeed.y));
+      }
+      vec2 wind = uWindDrift * mix(0.3, 1.0, mist);
+      pos = p0 + vel * age + vec3(wind.x, 0.0, -wind.y) * age - vec3(0.0, 0.5 * g * age * age, 0.0);
+      size *= 1.0 + age * mix(0.3, 1.6, mist);       // spray spreads as it goes
+      ageShare = age / life;
+      // Below the sea is gone.
+      // (Against the sea as drawn: under a breaking crest the heightfield is tucked away.)
+      vec2 pq = vec2(pos.x, -pos.z);
+      if (pos.y < surfAt(pq, dataAt(pq)).h - 0.15) { kill(); return; }
     }
-    vec2 wind = uWindDrift * mix(0.3, 1.0, mist);
-    pos = p0 + vel * age + vec3(wind.x, 0.0, -wind.y) * age - vec3(0.0, 0.5 * g * age * age, 0.0);
-    size *= 1.0 + age * mix(0.3, 1.6, mist);       // spray spreads as it goes
-    ageShare = age / life;
-    // Below the sea is gone.
-    // (Against the sea as drawn: under a breaking crest the heightfield is tucked away.)
-    vec2 pq = vec2(pos.x, -pos.z);
-    if (pos.y < surfAt(pq, dataAt(pq)).h - 0.15) { kill(); return; }
   } else {
     // Rock: the swell's phase at this foot from its height and how fast it is rising.
     vec2 p = aSite.xy;
@@ -148,7 +172,8 @@ void main() {
   // Smaller than a pixel: keep a pixel and fade it instead, so it does not flicker.
   alpha *= clamp(px / 1.5, 0.0, 1.0);
   // Puffs far away read as fog on the sea; they fade out beyond a couple of hundred metres.
-  alpha *= 1.0 - smoothstep(40.0, 150.0, dist) * mist;
+  float distantFade = smoothstep(40.0, 150.0, dist);
+  alpha *= 1.0 - distantFade * (mist < 0.0 ? 0.85 : mist);
   gl_PointSize = max(px, 1.5);
   if (uSprayDebug == 3) { gl_PointSize = 8.0; alpha = 1.0; vDbg = vec3(kind < 0.5 ? 1.0 : 0.0, kind > 0.5 && kind < 1.5 ? 1.0 : 0.0, kind > 1.5 ? 1.0 : 0.0); }
   // Fades in quickly, thins out as it goes.
@@ -184,19 +209,42 @@ void main() {
   vec2 pc = gl_PointCoord;
   float torn = vnoise(pc * 3.1 + seed) * 0.6 + vnoise(pc * 7.3 - seed * 0.37) * 0.4;
   float body = exp(-r * 2.6) * smoothstep(1.0, 0.55, r) * smoothstep(0.25, 0.75, torn + 0.35 - 0.3 * vColor.w);
-  // (v12) Only in puffs a few dozen pixels across, and sparse. Close to the camera a puff is a
-  // hundred pixels and more, and a grid of specks through it covered the face of the wave
-  // behind in even white dots, like snow: there a puff is mist.
-  float drops = 0.0;
-  float dropsOn = smoothstep(12.0, 18.0, vPx) * (1.0 - smoothstep(45.0, 80.0, vPx));
-  if (mist < 0.95 && dropsOn > 0.0) {
-    float n = clamp(vPx / 3.0, 6.0, 20.0);
-    vec2 g = pc * n, cell = floor(g), f = fract(g);
-    vec2 h = vec2(fract(sin(dot(cell + seed, vec2(12.9898, 78.233))) * 43758.5453), fract(sin(dot(cell + seed, vec2(39.3468, 11.135))) * 24634.6345));
-    float keep = step(h.y, (0.2 - 0.14 * vColor.w) * smoothstep(0.9, 0.2, r));
-    drops = keep * smoothstep(0.34, 0.12, length(f - 0.25 - 0.5 * h)) * dropsOn;
+  // Drops stay in each moving parcel's coordinates. Their irregular clusters resolve
+  // at close range and merge into a small amount of mist when they occupy one pixel.
+  float close = smoothstep(10.0, 38.0, vPx);
+  float droplets = 0.0;
+  if (close > 0.001) {
+    mat2 tilt = mat2(0.94, 0.342, -0.342, 0.94);
+    vec2 local = tilt * q;
+    float filament = 0.6 * vnoise(local * vec2(3.5, 1.8) + seed)
+                   + 0.4 * vnoise(local * vec2(7.0, 3.0) - 0.6 * seed);
+    float n = mix(15.0, 32.0, fract(seed * 0.618));
+    vec2 g = local * n + seed;
+    vec2 cell = floor(g);
+    vec2 jitter = vec2(hash12(cell + seed), hash12(cell + seed + 13.1));
+    vec2 delta = fract(g) - (0.18 + 0.64 * jitter);
+    delta.y *= 0.72 + 0.33 * jitter.x;
+    float radius = 0.11 + 0.19 * jitter.y * jitter.y;
+    float aa = clamp(n / max(vPx, 1.0), 0.025, 0.30);
+    float gate = smoothstep(0.39, 0.65, filament) * smoothstep(1.0, 0.14, r);
+    droplets = (1.0 - smoothstep(radius - aa, radius + aa, length(delta)))
+             * smoothstep(0.78 - 0.30 * gate, 0.86 - 0.27 * gate, jitter.x) * gate;
   }
-  float a = vColor.y * (body * mix(0.45, 0.3, mist) + drops * (1.0 - mist) * 0.85);
+  float a = vColor.y * (body * mix(0.27, 0.18, close) + close * droplets * (0.95 - 0.42 * mist));
+  if (vColor.z < 0.0) {
+    float parcel = exp(-r * 2.7) * smoothstep(0.18, 0.67, torn + 0.09 - 0.18 * vColor.w);
+    float broken = smoothstep(0.23, 0.76, vnoise(pc * 8.7 + seed) + 0.19 * (1.0 - r));
+    vec2 grid = q * (6.8 + 4.6 * fract(seed * 0.67)) + seed;
+    vec2 cellId = floor(grid);
+    vec2 rnd = vec2(hash12(cellId + seed), hash12(cellId - seed + 9.3));
+    vec2 dc = fract(grid) - (0.18 + 0.64 * rnd);
+    dc.y *= 0.72;
+    float dropRadius = 0.085 + 0.15 * rnd.x * rnd.x;
+    float aa = clamp(length(fwidth(grid)), 0.025, 0.52);
+    float grains = (1.0 - smoothstep(dropRadius - aa, dropRadius + aa, length(dc)))
+                 * smoothstep(0.48, 0.80, rnd.y + 0.18 * torn) * smoothstep(1.0, 0.13, r);
+    a = vColor.y * (0.18 * parcel * broken + 1.62 * grains + 0.84 * droplets * close);
+  }
   if (a < 0.003) discard;
   vec3 V = normalize(cameraPosition - vWorld);
   float shadow = bakedShadow(vWorld, 0.05);
@@ -225,7 +273,8 @@ export function createSpray(waterUniforms) {
   });
   const points = new THREE.Points(new THREE.BufferGeometry(), material);
   points.frustumCulled = false;
-  points.renderOrder = 3;
+  // The sky dome fills empty depth at order 10. Blend airborne spray over its colour.
+  points.renderOrder = 11;
   points.visible = false;
 
   let beach = null, rock = null;

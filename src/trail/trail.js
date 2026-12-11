@@ -13,6 +13,9 @@ import { SUN_SHADOW_GLSL } from '../terrain/sun-shadow.js';
 import { TRAIL_SURFACES } from './surfaces.js';
 import { loadSurfaceTextures } from '../terrain/surface-textures.js';
 import { buildLashings } from './lashing.js';
+import { buildBankCover } from './bank-cover.js';
+import { trailBankWeights } from '../terrain/trail-bank.js';
+import { makeBambooSkin, BAMBOO_SURFACE } from './bamboo-surface.js';
 
 const srgbGain = (s) => s.target.map((t, i) => Math.pow(t, 2.2) / Math.pow(s.avg[i], 2.2));
 
@@ -30,16 +33,27 @@ varying vec3 vLocalN;     // and the normal in it
 varying vec3 vScale;      // the shape's size (m)
 varying mat3 vRot;        // its own axes in the world
 varying float vRand;
+#ifdef TR_BANK
+varying vec3 vBankTone;
+#endif
+varying float vFootCentre;
 varying float vWear;      // one weathering value per tread, shared by all its top vertices
 attribute vec4 aTrail;
 attribute float aRand;
 attribute float aWear;
+#ifdef TR_BANK
+attribute vec3 aBankTone;
+#endif
 ${AERIAL_VERT_PACKED}
 `;
 
 const VERT_BEGIN = /* glsl */ `
 vTrail = aTrail;
-vWear = aWear;
+#ifdef TR_BANK
+  vBankTone = aBankTone;
+#endif
+vFootCentre = aWear >= 2.0 ? (floor(aWear) - 34.0) / 64.0 : 0.0;
+vWear = aWear >= 2.0 ? fract(aWear) / 0.98 : aWear;
 vLocalN = normal;
 #ifdef USE_INSTANCING
   vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
@@ -99,6 +113,9 @@ precision highp sampler2DArray;
 uniform sampler2DArray uTrColor;
 uniform sampler2DArray uTrNormal;
 uniform sampler2DArray uTrMask;
+#ifdef TR_BAMBOO
+uniform sampler2D uBambooSkin;
+#endif
 uniform vec3 uTrGain[${TRAIL_SURFACES.length}];
 uniform float uTrTile[${TRAIL_SURFACES.length}];
 uniform float uTrScans;      // 1 once the scans are in
@@ -110,6 +127,10 @@ varying vec3 vLocalN;
 varying vec3 vScale;
 varying mat3 vRot;
 varying float vRand;
+#ifdef TR_BANK
+varying vec3 vBankTone;
+#endif
+varying float vFootCentre;
 varying float vWear;
 #define T_CONCRETE 0
 #define T_DIRT 1
@@ -203,7 +224,8 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
   // sides stained with soil.
   float kind = vTrail.z;
   float edge = smoothstep(0.55, 1.0, abs(vTrail.x));
-  float worn = (1.0 - edge) * ((kind < 0.5 || kind > 3.5) ? 1.0 : 0.0);
+  float shoe = 1.0 - smoothstep(0.10, 0.63 + 0.09 * vWear, abs(vTrail.x - vFootCentre));
+  float worn = kind < 0.5 ? shoe : (kind > 3.5 ? 1.0 - edge : 0.0);
   float n2 = fb(g * 0.21 + 3.0, 5.0, fp);
   // Dust and soil settle in broad, broken patches. The second scale interrupts each stain
   // so the scan does not read as one clean aggregate tile repeated on every going.
@@ -219,7 +241,8 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
     col = lin(vec3(0.60, 0.59, 0.56)) * (0.82 + 0.36 * n1) * (0.9 + 0.2 * n2);
     trRough = 0.88;
   }
-  col *= mix(1.0, 1.1, worn * 0.7);
+  col *= mix(1.0, 1.24, worn);
+  trNormal = normalize(mix(trNormal, N, worn * 0.31));
   col *= mix(vec3(1.0), vec3(0.78, 0.76, 0.72), edge * 0.8);
   col *= mix(vec3(1.0), vec3(0.42, 0.39, 0.35), grit * (0.62 + 0.30 * edge));
   col *= mix(vec3(0.84, 0.82, 0.79), vec3(1.07, 1.06, 1.04), clamp(vWear, 0.0, 1.0));
@@ -238,7 +261,7 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
     // is its front edge: chipped and grimy, rounded off, and so darker (the photo's lines).
     float fw = kind + 0.015 * (n2 - 0.5);
     float nose = 1.0 - smoothstep(0.012, 0.045, fw);
-    col *= mix(1.0, 0.5, nose);
+    col *= mix(1.0, mix(0.47, 0.88, shoe), nose);
     trSelf = min(trSelf, mix(1.0, 0.45, 1.0 - smoothstep(0.0, 0.02, fw)));
   }
   col *= 0.8;
@@ -252,7 +275,7 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
   float along = vTrail.y;
   float lower = smoothstep(uSections.y - 12.0, uSections.y + 25.0, along);
   float a = abs(vTrail.x);
-  float trod = 1.0 - smoothstep(0.3, 0.95, a);
+  float trod = 1.0 - smoothstep(0.09, 0.73 + 0.12 * vWear, abs(vTrail.x - vFootCentre));
   float n1 = fb(g * 0.9, 1.2, fp), n3 = fb(g * 0.13, 8.0, fp);
   float packed = smoothstep(0.38, 0.66, tn(g * 0.68 + vec2(13.2, 5.7)));
   float finer = smoothstep(0.46, 0.7, tn(g * 2.9 + vec2(8.1, 1.4)));
@@ -279,6 +302,10 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
   vec3 earth = mix(lin(vec3(0.39, 0.35, 0.29)), lin(vec3(0.34, 0.30, 0.25)), lower)
     * (0.84 + 0.25 * n3);
   col = mix(col, earth, earthCover);
+  if (vTrail.z < 0.5) {
+    col *= mix(vec3(0.83, 0.78, 0.71), vec3(1.19, 1.12, 1.04), trod);
+    trRough = mix(trRough, 0.76, 0.60 * trod);
+  }
   col *= mix(vec3(1.0), vec3(0.79, 0.74, 0.68), finer * (0.08 + 0.12 * lower));
   col *= mix(0.92, 1.04, clamp(vWear, 0.0, 1.0));
   trNormal = normalize(mix(trNormal, N, earthCover * 0.38));
@@ -316,26 +343,10 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
   col *= mix(0.6, 1.15, vRand) * mix(1.0, 0.62, smoothstep(96.0, 104.0, vWorldPos.y));
 #endif
 #elif defined(TR_BAMBOO)
-  // Bamboo poles: straw to grey-green, glossy between the nodes, a ring every 25 to 40 cm.
-  // (v13: the rings stand up, dark, with the pole a shade paler above each; fine fibres run along it,
-  // and here and there a split.)
-  float along = vLocal.y + vRand * 3.0;
-  float seg = 0.25 + 0.15 * vRand;
-  float ang = atan(vLocal.x, vLocal.z);
-  float sd = (fract(along / seg) - 0.5) * seg;                       // metres to the ring, signed
-  float node = 1.0 - smoothstep(0.003, 0.016, abs(sd));
-  float streak = tn(vec2(along * 3.0, ang * 6.0));
-  float fib = tn(vec2(along * 1.6, ang * 11.0)) * 0.6 + tn(vec2(along * 5.0 + 3.0, ang * 27.0)) * 0.4;
-  // Most poles are sun-greyed tan. A few retain warmer bamboo colour, without reading yellow.
-  vec3 fresh = lin(vec3(0.59, 0.50, 0.34)), old = lin(vec3(0.46, 0.43, 0.36));
-  col = mix(fresh, old, smoothstep(0.15, 0.45, vRand)) * (0.78 + 0.28 * streak) * (0.86 + 0.28 * fib);
-  col *= mix(vec3(1.0), vec3(0.7, 0.68, 0.62), smoothstep(0.55, 0.8, tn(vec2(along * 1.7, vRand * 30.0))) * 0.6);   // grime
-  col *= 1.0 - 0.29 * node;
-  col *= mix(1.0, 1.08, smoothstep(0.0, 0.05, sd) * (1.0 - smoothstep(0.05, 0.13, sd)));
-  float split = smoothstep(0.9, 0.96, tn(vec2(along * 0.8 + 5.0, ang * 2.5 + vRand * 40.0)));
-  col *= 1.0 - 0.45 * split * smoothstep(0.35, 0.0, abs(fract(along * 0.5) - 0.5));
-  trNormal = normalize(N + vRot * vec3(0.0, sign(sd) * node * 0.5 * smoothstep(0.0, 0.004, abs(sd)) + (fib - 0.5) * 0.0, 0.0));
-  trRough = mix(0.72, 0.87, vRand) + 0.08 * node;
+${BAMBOO_SURFACE}
+#elif defined(TR_BANK)
+  col = lin(vBankTone);
+  trRough = 0.93;
 #elif defined(TR_STONE)
   // (v10) Loose limestone: pale and dusty grey, pitted, each stone its own shade, stained with
   // soil where it sits in the ground.
@@ -400,6 +411,7 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
     uTrGain: { value: TRAIL_SURFACES.map((s) => new THREE.Vector3(...srgbGain(s))) },
     uTrTile: { value: TRAIL_SURFACES.map((s) => s.tile) },
     uTrScans: { value: 0 },
+    uBambooSkin: { value: makeBambooSkin() },
   };
   // The scans (surfaces.js), a small texture array of their own.
   const ready = loadSurfaceTextures(globalThis.__klAssets?.textures ?? 'assets/textures/', TRAIL_SURFACES, 2048).then((t) => {
@@ -409,6 +421,7 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
 
   function material(kind, extra = {}) {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: kind === 'dirt' || kind === 'concrete' ? THREE.DoubleSide : THREE.FrontSide });
+    if (kind === 'bank') m.side = THREE.DoubleSide;
     m.defines = { ['TR_' + kind.toUpperCase()]: 1, ...extra };
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, lightUniforms, gradeUniforms, uniforms);
@@ -438,7 +451,7 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
   }
 
   const mats = {
-    concrete: material('concrete'), dirt: material('dirt'), timber: material('wood'), log: material('wood', { LOG: 1 }),
+    bank: material('bank'), concrete: material('concrete'), dirt: material('dirt'), timber: material('wood'), log: material('wood', { LOG: 1 }),
     bamboo: material('bamboo'), bambooPost: material('bamboo', { BAMBOO_POST: 1 }), rope: material('rope'), stone: material('stone'),
   };
   const group = new THREE.Group();
@@ -477,12 +490,17 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
   // Unique joint geometry shares one vertex pool. The small nearby set alone supplies its
   // index range, avoiding hundreds of tiny draw calls or distant detailed cord vertices.
   let lashing = null, lashAt = null;
+  const bankSections = [];
   const LASH_FAR = 17, LASH_STEP = 1.5;
   function cullLashings(camera, force = false) {
     if (!lashing) return;
     const p = camera.position;
     if (!force && lashAt && p.distanceTo(lashAt) < LASH_STEP) return;
     lashAt = p.clone();
+    for (const section of bankSections) {
+      const sphere = section.geometry.boundingSphere;
+      section.visible = sphere.center.distanceTo(p) < 54 + sphere.radius;
+    }
     const dst = lashing.mesh.geometry.index;
     let n = 0;
     for (const j of lashing.joints) {
@@ -500,9 +518,10 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
     lashing.mesh.geometry.setDrawRange(0,n);
   }
 
-  function update(data) {
+  function update(data, hf) {
     lashing = null;
     lashAt = null;
+    bankSections.length = 0;
     for (const c of [...group.children]) { group.remove(c); c.geometry !== unitBox && c.geometry !== unitCyl && c.geometry !== unitCylFine && c.geometry !== unitCylRail && c.geometry !== unitStone && c.geometry.dispose(); }
     if (!data) return;
     for (const k of ['concrete', 'dirt']) {
@@ -552,6 +571,21 @@ export function createTrail(lightUniforms = {}, gradeUniforms = {}, shared = {})
       const m = new THREE.Mesh(g,mats.rope);
       m.name='trail-lashings'; m.frustumCulled=false; group.add(m);
       lashing={ mesh:m, index:d.index, coarse:d.coarse, joints:d.joints };
+    }
+    if (hf?.trail?.mask) {
+      const cover = buildBankCover(hf, trailBankWeights(hf));
+      group.userData.bankCover = cover.counts;
+      for (const section of cover.groups) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(section.position, 3));
+        g.setAttribute('aBankTone', new THREE.Float32BufferAttribute(section.color, 3));
+        g.computeVertexNormals();
+        g.computeBoundingSphere();
+        const m = new THREE.Mesh(g, mats.bank);
+        m.name = 'trail-bank-cover';
+        bankSections.push(m);
+        group.add(m);
+      }
     }
     // Where the sections change, for the dirt's colour (metres along).
     uniforms.uSections.value.set(...data.sectionEnds);

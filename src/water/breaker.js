@@ -328,7 +328,7 @@ void main() {
   // same as the sea beside it (SURFACE_GLSL), so where they meet they look alike: with a
   // plain mirror the ribbon came out darker than the sea's own crest next to it.
   vec4 d = dataAt(vMap);
-  vec4 oc = oceanSurface(vMap, seaWeights(vMap, d));
+  vec4 oc = oceanSurface(vMap, seaWeights(vMap, d), vWorld.y - d.r);
   vec3 tA = normalize(cross(N, vec3(0.0, 0.0, 1.0)) + 1e-4), tB = cross(N, tA);
   // (v12) Water drawn up the face and thrown in the lip is stretched smooth: the ripples there
   // at half their slope, their sub-pixel spread a little more (below). At full slope the sun
@@ -367,7 +367,6 @@ void main() {
     under = mix(under, max(under, glow * 0.9 + sunThrough * 0.4), lit);
   }
 
-  float NoV = max(dot(N, V), 1e-3);
   float F;
   vec3 refl;
   roughReflect(N, V, sqrt(oc.z), F, refl);
@@ -375,20 +374,11 @@ void main() {
   // in front, not at the dark horizon the sea's model assumes for other waves.
   float downR = smoothstep(0.0, -0.25, reflect(-V, N).y);
   refl = mix(refl, under * 1.6 + uSkyIrr / PI * 0.15, downR);
-  float rough = clamp(sqrt(0.0025 + oc.z) + fp * 0.002, mix(0.05, 0.11, stretched), 0.6);
-  float a2 = rough * rough;
-  vec3 Hh = normalize(V + L);
-  float NoH = max(dot(N, Hh), 0.0), NoL = max(dot(N, L), 0.0);
-  float D = a2 / (PI * pow(NoH * NoH * (a2 - 1.0) + 1.0, 2.0));
-  float Fs = 0.02 + 0.98 * pow(1.0 - max(dot(Hh, V), 0.0), 5.0);
-  float k = rough * 0.5;
-  float G = (NoL / (NoL * (1.0 - k) + k)) * (NoV / (NoV * (1.0 - k) + k));
-  vec3 spec = uSunIrr * shadow * D * Fs * G / (4.0 * NoV + 1e-4);
+  vec3 spec = uSunIrr * shadow * sunGlitter(N, V, L, oc.z + stretched * 0.0007);
+  float faceWater = smoothstep(-0.35, 0.28, vWorld.y) * (1.0 - smoothstep(0.78, 1.13, tau));
+  vec3 litBody = litWaveBody(under, N, V, vWorld.y, lip, shadow);
+  under = mix(under, litBody, faceWater);
   vec3 col = under * (1.0 - F) + refl * F + spec;
-  // Sunlight through the thin top of the wave: the same as the sea's (water-shader.js), so
-  // the ribbon and the sea look alike where they have the same shape.
-  float crestGlow = smoothstep(0.3, 1.4, vWorld.y) * pow(1.0 - NoV, 1.5);
-  col += uGordonF * uw.bb / uw.K * uSunIrr * max(L.y, 0.0) * shadow * crestGlow * 0.5;
 
   // White water: the lip's edge tears into foam as it throws; the crest feathers; on impact
   // and in the collapse everything turns white; foam from earlier waves streaks the face. The
@@ -423,7 +413,12 @@ void main() {
                        max(max(impact, streak), spill * 0.85)) * uFoam, 0.0, 1.0);
   // (The patterns only where there is foam to draw: most of the face has none.)
   float foam = 0.0;
-  if (amount > 0.002) foam = max(faceFoam(rp, tau, amount), smoothstep(0.98, 1.0, amount));
+  if (amount > 0.002) {
+    float film = faceFoam(rp, tau, amount);
+    vec2 pulled = vec2(rp.x * 13.0, rp.y * 7.2 - tau * 3.0);
+    float torn = tornFoam(pulled, max(length(fwidth(pulled)), 0.001), clamp(amount * 0.82 + film * 0.20, 0.0, 0.96));
+    foam = mix(film, torn, 0.70);
+  }
   // (v12) The impact's white water: dense in the middle of each billow, thinning at its edges
   // (it was cut out of the water with hard edges).
   if (impact > 0.002) {
@@ -581,6 +576,17 @@ export function createBreaker(renderer, waterUniforms) {
       const a = new Float32Array(nCols * 4), b = new Float32Array(nCols * 4);
       renderer.readRenderTargetPixels(target, 0, 0, nCols, 1, a, undefined, 0);
       renderer.readRenderTargetPixels(target, 0, 0, nCols, 1, b, undefined, 1);
+      return { crest: a, stage: b };
+    },
+    // (v35 stage 8, the sound) The same, without stalling the GPU: the crash you hear is each
+    // column's own impact, read back a frame or two late and scheduled ahead from its rate.
+    async readColumnsAsync() {
+      if (!target || !renderer.readRenderTargetPixelsAsync) return null;
+      const a = new Float32Array(nCols * 4), b = new Float32Array(nCols * 4);
+      await Promise.all([
+        renderer.readRenderTargetPixelsAsync(target, 0, 0, nCols, 1, a, undefined, 0),
+        renderer.readRenderTargetPixelsAsync(target, 0, 0, nCols, 1, b, undefined, 1),
+      ]);
       return { crest: a, stage: b };
     },
     // Order the chunks near to far from the camera.

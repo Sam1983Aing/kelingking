@@ -19,32 +19,43 @@ function hull(points) {
   return [...half(points).slice(0,-1), ...half([...points].reverse()).slice(0,-1)];
 }
 
-function outline(A, B, origin, N, U, V, offset, cord) {
-  const points=[];
-  for(const pole of [A,B]) {
-    const axisDot = dot(pole.axis,N);
-    const center = add(pole.center,mul(pole.axis,(offset-dot(sub(pole.center,origin),N))/axisDot));
-    const localCenter = sub(center,origin);
-    for(let i=0;i<48;i++) {
-      const angle=i/48*TAU, D=add(mul(U,Math.cos(angle)),mul(V,Math.sin(angle)));
-      const radial=(pole.radius+cord*0.82)/Math.sqrt(Math.max(0.04,1-dot(D,pole.axis)**2));
-      const p=add(localCenter,mul(D,radial)); points.push([dot(p,U),dot(p,V)]);
+// The ellipse made by cutting either cylindrical pole at a fixed angle only
+// translates across parallel planes. Its 48 rim vectors are shared by all
+// samples of a winding, including the lead at the knot.
+function windingOutline(A, B, origin, N, U, V, cord) {
+  const rims = [A, B].map(pole => {
+    const local = sub(pole.center, origin);
+    const advance = mul(pole.axis, 1 / dot(pole.axis, N));
+    const start = sub(local, mul(advance, dot(local, N)));
+    const samples = Array.from({ length: 48 }, (_, i) => {
+      const angle = i * TAU / 48;
+      const x = Math.cos(angle), y = Math.sin(angle);
+      const dir = add(mul(U, x), mul(V, y));
+      const radius = (pole.radius + cord * 0.82) / Math.sqrt(Math.max(0.04, 1 - dot(dir, pole.axis) ** 2));
+      return [dot(start, U) + x * radius, dot(start, V) + y * radius];
+    });
+    return { samples, dx: dot(advance, U), dy: dot(advance, V) };
+  });
+  return offset => {
+    const points = [];
+    for (const rim of rims) {
+      for (const [x, y] of rim.samples) points.push([x + rim.dx * offset, y + rim.dy * offset]);
     }
-  }
-  const polygon=hull(points), lengths=[0];
-  for(let i=0;i<polygon.length;i++) lengths.push(lengths.at(-1)+Math.hypot(...sub(polygon[(i+1)%polygon.length],polygon[i])));
-  return fraction => {
-    const s=((fraction%1)+1)%1*lengths.at(-1);
-    let i=0; while(lengths[i+1]<s) i++;
-    const t=(s-lengths[i])/(lengths[i+1]-lengths[i]);
-    const p=add(polygon[i],mul(sub(polygon[(i+1)%polygon.length],polygon[i]),t));
-    return add(origin,add(mul(N,offset),add(mul(U,p[0]),mul(V,p[1]))));
+    const polygon=hull(points), lengths=[0];
+    for(let i=0;i<polygon.length;i++) lengths.push(lengths.at(-1)+Math.hypot(...sub(polygon[(i+1)%polygon.length],polygon[i])));
+    return fraction => {
+      const s=((fraction%1)+1)%1*lengths.at(-1);
+      let i=0; while(lengths[i+1]<s) i++;
+      const t=(s-lengths[i])/(lengths[i+1]-lengths[i]);
+      const p=add(polygon[i],mul(sub(polygon[(i+1)%polygon.length],polygon[i]),t));
+      return add(origin,add(mul(N,offset),add(mul(U,p[0]),mul(V,p[1]))));
+    };
   };
 }
 
 // The immutable vertex pool is shared by every joint. Only indices for nearby joints are
 // submitted; one draw call, with no distant cord vertices sent through the shader.
-export function buildLashings(posts, rails, descriptors) {
+function buildLashingGroup(posts, rails, descriptors) {
   const position=[], normal=[], trail=[], random=[], index=[], coarse=[], joints=[];
   const cord=0.0028, radial=8;
   const surfaceNormal = (p, pole) => norm(sub(sub(p,pole.center),mul(pole.axis,dot(sub(p,pole.center),pole.axis))));
@@ -101,13 +112,14 @@ export function buildLashings(posts, rails, descriptors) {
       const N=Ns[winding], V=norm(cross(N,U)), turns=2, steps=Math.ceil(turns*28), path=[];
       // End each winding on the exposed face so its lead reaches the knot without cutting
       // through a pole or spanning the joint from its hidden back.
-      const endOutline=outline(A,B,origin,N,U,V,turns*cord*1.15,cord);
+      const outline = windingOutline(A, B, origin, N, U, V, cord);
+      const endOutline=outline(turns*cord*1.15);
       let endFraction=0, closest=Infinity;
       for(let i=0;i<96;i++) { const dist=Math.hypot(...sub(endOutline(i/96),K)); if(dist<closest) { closest=dist; endFraction=i/96; } }
       const phase=endFraction-turns;
       for(let i=0;i<=steps;i++) {
         const t=i/steps, offset=(t-0.5)*turns*cord*2.3;
-        path.push(outline(A,B,origin,N,U,V,offset,cord)(phase+t*turns));
+        path.push(outline(offset)(phase+t*turns));
       }
       tube(path,cord,rand,A,B); ends.push(path[0],path.at(-1));
     }
@@ -124,4 +136,39 @@ export function buildLashings(posts, rails, descriptors) {
     joints.push({ center:origin, start:first, count:index.length-first, coarseStart:firstCoarse, coarseCount:coarse.length-firstCoarse });
   }
   return { position:new Float32Array(position), normal:new Float32Array(normal), trail:new Float32Array(trail), random:new Float32Array(random), index:new Uint32Array(index), coarse:new Uint32Array(coarse), joints };
+}
+
+// Bound the temporary JavaScript arrays while building a full descent. The
+// renderer still receives one immutable vertex pool and one nearby index range.
+export function buildLashings(posts, rails, descriptors) {
+  const stride = 5, groupSize = 32 * stride;
+  if (descriptors.length <= groupSize) return buildLashingGroup(posts, rails, descriptors);
+  const chunks = [];
+  for (let i = 0; i < descriptors.length; i += groupSize) {
+    chunks.push(buildLashingGroup(posts, rails, descriptors.subarray(i, i + groupSize)));
+  }
+  const result = { joints: [] };
+  const attributes = ['position', 'normal', 'trail', 'random', 'index', 'coarse'];
+  for (const attr of attributes) {
+    const length = chunks.reduce((n, chunk) => n + chunk[attr].length, 0);
+    result[attr] = new chunks[0][attr].constructor(length);
+  }
+  let vertex = 0, fine = 0, coarse = 0;
+  for (const chunk of chunks) {
+    result.position.set(chunk.position, vertex * 3);
+    result.normal.set(chunk.normal, vertex * 3);
+    result.trail.set(chunk.trail, vertex * 4);
+    result.random.set(chunk.random, vertex);
+    for (let i = 0; i < chunk.index.length; i++) result.index[fine + i] = vertex + chunk.index[i];
+    for (let i = 0; i < chunk.coarse.length; i++) result.coarse[coarse + i] = vertex + chunk.coarse[i];
+    for (const joint of chunk.joints) {
+      joint.start += fine;
+      joint.coarseStart += coarse;
+      result.joints.push(joint);
+    }
+    vertex += chunk.random.length;
+    fine += chunk.index.length;
+    coarse += chunk.coarse.length;
+  }
+  return result;
 }

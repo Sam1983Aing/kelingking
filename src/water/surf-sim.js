@@ -108,7 +108,9 @@ export function createSurfSim(renderer, waterUniforms, opts = {}) {
     float rip = smoothstep(0.5, 0.8, vnoise(p * 0.02 + 3.7));
     u += off * (0.3 + 1.1 * rip) * surfZone * (1.0 - sf.push);
     // Off the rock after a hit.
-    u += off * 0.55 * smoothstep(18.0, 0.0, c.r) * c.a;
+    // The return from a rock shelf carries the last surge seaward. Keep the slow
+    // eddy drift beyond the shelf so the detached patches continue sliding away.
+    u += off * (0.78 + 0.76 * c.g) * (1.0 - smoothstep(2.0, 31.0, c.r)) * c.a;
     // On the sand the swash sheet moves it (swash.js): up the beach and back, the same sheet
     // the sea draws.
     Swash sw = Swash(-1e3, 0.0, 0.0, 0.0, 0.0, 60.0, -1e3, -1e3, -1e3, -1e3);
@@ -143,14 +145,20 @@ export function createSurfSim(renderer, waterUniforms, opts = {}) {
     // ...and where a swell crest reaches the foot of the rock. The swell is the ocean's own,
     // so the bursts come with the waves, in sets, and are biggest on the exposed rock.
     float swellH = texture(uSwell0, p / uOceanL.x).y;
-    // (Exposed rock throws the white water further out: up to 20 m, which also covers the
-    // mouth of a notch or an arch whose foot lies deep under the rock.)
-    float reach = 3.0 + 17.0 * c.g * c.g + 5.0 * vnoise(p * 0.05);
-    float hit = smoothstep(-0.05, 0.4, swellH + 0.35 * (vnoise(p * 0.04 + uTime * 0.05) - 0.5))
-              * mix(0.5, 1.2, c.g) * smoothstep(reach, reach * 0.3, c.r) * c.a;
-    // And the wash that is always running up and down the foot of the rock.
-    float wash = c.a * smoothstep(2.0 + 7.0 * c.g * c.g, 0.0, c.r) * (0.45 + 0.3 * vnoise(p * 0.3 + uTime * 0.3));
-    make = max(make, max(hit, wash));
+    // Bursts follow the arriving swell. Water spilling round the submerged rock shelves
+    // also wets the sheltered side, but the exposed faces throw their froth much farther.
+    if (c.a > 0.001 && c.r < 54.0) {
+      vec2 drift = p - uWind * uTime;
+      float tongue = 0.63 * vnoise(drift * 0.117 + 6.2) + 0.37 * vnoise(drift * 0.271 + 2.4);
+      float crest = smoothstep(-0.22, 0.49, swellH + 0.22 * (tongue - 0.5));
+      float exposure = sqrt(max(c.g, 0.0));
+      float reach = (5.7 + 14.0 * exposure + 15.0 * crest) * mix(0.57, 1.47, smoothstep(0.12, 0.86, tongue));
+      float edge = 1.0 - smoothstep(0.19 * reach, reach, c.r);
+      float pulse = crest * mix(0.65, 1.14, exposure) * edge;
+      float wash = (1.0 - smoothstep(0.7, 4.2 + 5.5 * exposure, c.r))
+                 * (0.40 + 0.42 * tongue);
+      make = max(make, max(pulse, wash) * c.a);
+    }
     // The front of each uprush is a band of foam and bubbles, which it leaves behind as it
     // slows; foam left on bare sand drains into it and is gone within a few seconds.
     make = max(make, sw.front * 0.58 * nearBeach);

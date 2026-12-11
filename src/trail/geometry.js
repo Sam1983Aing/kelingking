@@ -6,8 +6,8 @@
 //            steep stretches, following the ground on the gentle ones, with a skirt at each edge
 //            that tucks into the ground),
 //   logs     a log laid across each dirt riser, the top of it at the upper tread,
-//   posts and rails  the handrail on both sides: sawn timber (square posts, two plank rails)
-//            on the concrete steps and the ridge, bamboo lashed with blue rope lower down,
+//   posts and rails  the handrail on both sides: larger bamboo culms along the upper ridge
+//            and slimmer poles on the descent, joined with rope at the supports,
 //   lashings the cord lashings at every joint of the bamboo rails (v13),
 //   stones   loose limestone on the treads and the verges (v10).
 //
@@ -66,6 +66,18 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
   const jit = TR.map((tr, k) => (tr.T === undefined || tr.T === null ? { dh: 0, tilt: 0 }
     : isConcrete(k) ? { dh: (hash(k, 1) - 0.5) * 0.024, tilt: (hash(k, 2) - 0.5) * 0.026 }
     : { dh: (hash(k, 1) - 0.5) * 0.04, tilt: (hash(k, 2) - 0.5) * 0.07 }));
+  // Walkers cut towards the inside of a bend. Individual goings shift the
+  // load slightly between feet. One value drives the dish and its surface.
+  const tracks = TR.map((tr, k) => {
+    const q = (tr.s0 + tr.s1) * 0.5;
+    const before = frame(q - 1.3), after = frame(q + 1.3);
+    const bend = before.tx * after.ty - before.ty * after.tx;
+    const centre = 0.32 * bend + 0.12 * Math.sin(q * 0.23) + 0.17 * (hash(k, 61) - 0.5);
+    const bin = Math.round(32 + 64 * centre);
+    const age = isConcrete(k) ? 0.67 * hash(k, 17) + 0.33 * (0.5 + 0.5 * noise(k * 0.27, 19)) : hash(k, 23);
+    return { centre: (bin - 32) / 64, packed: 2 + bin + 0.98 * age };
+  });
+  const pressure = (k, a) => bump((a - tracks[k].centre) / (0.52 + 0.18 * hash(k, 65)));
   const levelAt = (k, q) => (TR[k].T ?? frame(q).hd) + jit[k].dh;
   // Each boundary k (between tread k and k + 1): which tread is the upper one, and how high the
   // riser between them is.
@@ -82,7 +94,7 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
     if (rise < 0.03) return 0;
     const r = hash(k, 3);
     if (isC) {
-      const worn = 0.008 + 0.006 * hash(k, 7);
+      const worn = 0.006 + 0.004 * hash(k, 7) + 0.004 * pressure(k, a);
       if (r > 0.38) return worn;
       // A few corners have lost a thumb-sized piece of cement, rather than every nosing
       // having the same crisp full-width line.
@@ -110,9 +122,8 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
     }
     const px = f.x + f.nx * a * hw + f.tx * along, py = f.y + f.ny * a * hw + f.ty * along;
     let dh = jit[k].tilt * a;
-    if (isC) dh += -0.006 * (1 - a * a) + 0.006 * noise(px * 2.3, py * 2.3) + 0.003 * noise(px * 6.1 + 4, py * 6.1);
-    const age = 0.67 * hash(k, 17) + 0.33 * (0.5 + 0.5 * noise(k * 0.27, 19));
-    return [px, levelAt(k, q) + dh - drop, py, a, age];
+    if (isC) dh += -0.006 * (1 - a * a) + (0.010 + 0.013 * hash(k, 67)) * (1 - pressure(k, a)) * bump(a / 1.15) + 0.006 * noise(px * 2.3, py * 2.3) + 0.003 * noise(px * 6.1 + 4, py * 6.1);
+    return [px, levelAt(k, q) + dh - drop, py, a, tracks[k].packed];
   };
   // How far a point of tread k is from its back edge, the foot of the riser above it (m; 9 where
   // there is none), for the dirt and grime that collect there.
@@ -176,11 +187,14 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
     const lateral = a * hw - Math.sign(a) * inset + 0.025 * noise(q * 0.65, 11.4);
     const px = f.x + f.nx * lateral + f.tx * along, py = f.y + f.ny * lateral + f.ty * along;
     const ridge = kindAt(q).kind === 'ridge';
-    const footRut = -0.012 * bump((Math.abs(a) - 0.32) / 0.28) * (0.7 + 0.3 * noise(q * 0.7, 9.3));
+    // Keep the trodden centre above the carved terrain. Loose soil builds up
+    // at the shoulders, leaving a dish without cutting through the ridge.
+    const footRut = -0.012 * bump((Math.abs(a) - 0.32) / 0.28) * (0.7 + 0.3 * noise(q * 0.7, 9.3))
+      + (0.018 + 0.023 * hash(k, 67)) * (1 - pressure(k, a)) * bump(a / 1.14);
     const dh = jit[k].tilt * a - (ridge ? 0.04 : 0.035) * (1 - a * a) + footRut
       + 0.02 * noise(px * 2.1, py * 2.1) + 0.01 * noise(px * 7.3 + 5, py * 7.3)
       + 0.007 * noise(px * 11 + 3, py * 11 + 9);
-    return [px, levelAt(k, q) + dh - drop + heap, py, a, hash(k, 23)];
+    return [px, levelAt(k, q) + dh - drop + heap, py, a, tracks[k].packed];
   };
   // Rows of a dirt tread: the route's samples, and closer together toward both ends.
   const denseRows = (a, b) => {
@@ -215,7 +229,7 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
     }
     return out;
   };
-  const logs = instances();
+  const logs = instances(), stones = instances();
   for (let k = 0; k < NT; k++) {
     const tr = TR[k];
     if (tr.s1 - tr.s0 < 1e-4) continue;
@@ -237,6 +251,32 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
       const A = rows[r], B = rows[r + 1];
       for (let c = 0; c + 1 < across.length; c++) {
         M.quad(A.verts[c], B.verts[c], B.verts[c + 1], A.verts[c + 1], [A.front, A.q, A.back], [B.front, B.q, B.back]);
+      }
+    }
+    // Grit catches in the protected heel of selected steps. Interpolate the
+    // same triangles submitted above so even a tilted, chipped step supports it.
+    if (hash(k, 71) < (isC ? 0.53 : 0.72) && tr.s1 - tr.s0 > 0.13) {
+      const grit = mulberry32(k * 7907 + seed + 1009);
+      const edge = grit() < 0.5 ? -1 : 1;
+      const centre = edge * (0.64 + 0.22 * grit());
+      const upperAtStart = backDist(k, tr.s0) < backDist(k, tr.s1);
+      const count = 3 + Math.floor(grit() * 7);
+      for (let piece = 0; piece < count; piece++) {
+        const width = Math.min(0.20, 0.48 * (tr.s1 - tr.s0));
+        const fromBack = 0.018 + width * grit();
+        const q = upperAtStart ? tr.s0 + fromBack : tr.s1 - fromBack;
+        const a = Math.max(-0.98, Math.min(0.98, centre + (grit() - 0.5) * 0.34));
+        const r = Math.max(0, qs.findIndex(x => x >= q) - 1);
+        const c = Math.max(0, across.findIndex(x => x >= a) - 1);
+        const u = (q - qs[r]) / (qs[r + 1] - qs[r]), v = (a - across[c]) / (across[c + 1] - across[c]);
+        const A = rows[r].verts[c], C = rows[r + 1].verts[c + 1];
+        const middle = u >= v ? rows[r + 1].verts[c] : rows[r].verts[c + 1];
+        const point = [0, 1, 2].map(i => A[i] * (1 - Math.max(u, v)) +
+          middle[i] * Math.abs(u - v) + C[i] * Math.min(u, v));
+        const size = 0.013 + 0.037 * grit() ** 2, thick = size * (0.33 + 0.28 * grit());
+        point[1] += thick * 0.07;
+        stones.push(stoneMatrix(point, grit() * Math.PI * 2, (grit() - 0.5) * 0.45,
+          [size, thick, size * (0.52 + grit() * 0.43)]), grit());
       }
     }
     // The edges: concrete stands as a block with vertical sides down into the ground; the dirt
@@ -401,22 +441,25 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
     let q = 0.4 + rand() * 0.5, prev = null, span = 0;
     while (q < R.length - 1.2) {
       const sec = kindAt(q), bamboo = sec.rails === 'bamboo';
+      const ridgeBamboo = sec.rails === 'ridge-bamboo';
       const f = frame(q);
       const off = f.w / 2 + (bamboo ? 0.12 : 0.1);
       const px = f.x + f.nx * side * off, py = f.y + f.ny * side * off;
       const step = bamboo ? 1.45 + 0.6 * rand() : 2.0 + 0.2 * rand();
       // (No handrail across another stretch of the path, or on the platform.)
       if (clashes(px, py, q) || onPad(px, py, 0.4)) { prev = null; q += step; continue; }
-      if (prev && prev.bamboo !== bamboo) prev = null;
+      if (prev && prev.railStyle !== sec.rails) prev = null;
       const ground = heightAt(px, py);
       const base = Math.min(ground, f.hd) - 0.35;
       // (v10) Heights and leans vary; now and then a post has snapped off low.
       const broken = rand() < (bamboo ? 0.03 : 0.04);
       const height = broken ? 0.45 + 0.25 * rand() : (bamboo ? 0.95 + 0.12 * (rand() - 0.5) : 1.02 + 0.06 * (rand() - 0.5));
       const topH = f.hd + height;
-      const post = { span: span++, q, x: px, y: py, base, top: topH, hd: f.hd, bamboo, broken, height, lean: bamboo ? [(rand() - 0.5) * 0.09, (rand() - 0.5) * 0.09] : [(rand() - 0.5) * 0.05, (rand() - 0.5) * 0.05], f };
-      if (bamboo) {
-        const r = 0.032 + 0.01 * rand();
+      const post = { span: span++, q, x: px, y: py, base, top: topH, hd: f.hd, railStyle: sec.rails, broken, height, lean: bamboo ? [(rand() - 0.5) * 0.09, (rand() - 0.5) * 0.09] : [(rand() - 0.5) * 0.05, (rand() - 0.5) * 0.05], f };
+      if (bamboo || ridgeBamboo) {
+        // Larger culms fit the existing upper post stations. Deriving their radius
+        // from the station leaves the random sequence for the lower descent intact.
+        const r = bamboo ? 0.032 + 0.01 * rand() : 0.047 + 0.007 * Math.sin(q * 1.73) ** 2;
         const bx = px + post.lean[0] * (topH - base), by = py + post.lean[1] * (topH - base);
         post.matrix = cylinderBetween([px, base, py], [bx, topH, by], r);
         post.random = rand();
@@ -444,23 +487,26 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
           const hang = rand() < 0.03 ? -(0.25 + 0.2 * rand()) : 0;
           const endA = bamboo ? 0 : (rand() - 0.5) * 0.04, endB = bamboo ? 0 : (rand() - 0.5) * 0.04 + (rand() < 0.5 ? hang : 0);
           // Successive spans splice above/below one another at each post.
-          const lane = bamboo ? post.span % 2 : 0;
+          const lane = post.span % 2;
           const inset = 0.065;
           const sag = bamboo ? (rand() - 0.5) * 0.08 : 0;
           // A broken stump must have room for the rail and both turns of cord below its cut.
           if (endEase > 0.001 && ((prev.broken && hr + sag > prev.height - 0.12)
             || (post.broken && hr + sag > post.height - 0.12))) return;
           // (v13: drawn here, at the same place in the sequence, so the lashings can be sized to it.)
-          const railR = bamboo ? 0.022 + 0.006 * rand() : 0;
-          const a = [prev.x + prev.lean[0] * (hr + 0.35) + inX * inset, prev.hd + hr + sag + endA, prev.y + prev.lean[1] * (hr + 0.35) + inY * inset];
-          const b = [px + post.lean[0] * (hr + 0.35) + inX * inset, f.hd + hr + sag + endB, py + post.lean[1] * (hr + 0.35) + inY * inset];
-          if (bamboo) {
+          const railR = bamboo ? 0.022 + 0.006 * rand() : 0.030 + 0.006 * post.random;
+          if (bamboo || ridgeBamboo) {
             // Splices sit beside one another vertically, both against the post. The old outer
             // lane moved a pole 5 cm away from its support and could never be tightly lashed.
             const laneShift = (lane ? 1 : -1) * (railR + 0.004);
-            const section = pr => bambooAtHeight(pr.matrix, pr.random,
-              pr.hd + Math.min(hr + sag + laneShift, pr.height - 0.105));
-            const pa = section(prev), pb = section(post);
+            const section = (pr, offset) => {
+              const midHeight = ridgeBamboo
+                ? Math.min(hr + sag + offset, pr.height - 0.105 - railR - 0.004)
+                : hr + sag + offset;
+              return bambooAtHeight(pr.matrix, pr.random,
+                pr.hd + Math.min(midHeight + laneShift, pr.height - 0.105));
+            };
+            const pa = section(prev, endA), pb = section(post, endB);
             const dir0 = pb.center.map((v,i) => v-pa.center[i]);
             const dl = Math.hypot(...dir0); const dir = dir0.map(v=>v/dl);
             const contact = (pole, railT) => {
@@ -477,9 +523,13 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
             const rm=cylinderBetween(ca.map((v,i)=>v-d[i]*ext),cb.map((v,i)=>v+d[i]*ext),railR);
             const ri=bambooRails.push(rm,rand());
             // Consuming the same two random values preserves the posts after this span.
-            for(const [pr,ps,rt] of [[prev,pa,railT],[post,pb,1-railT]])
-              lashings.push(pr.index,ri,ps.t,rt,rand());
+            for (const [pr, ps, rt] of [[prev, pa, railT], [post, pb, 1 - railT]]) {
+              const tieSeed = bamboo ? rand() : (pr.random + rt * 7.13 + ri * 0.381966) % 1;
+              lashings.push(pr.index, ri, ps.t, rt, tieSeed);
+            }
           } else {
+            const a = [prev.x + prev.lean[0] * (hr + 0.35) + inX * inset, prev.hd + hr + sag + endA, prev.y + prev.lean[1] * (hr + 0.35) + inY * inset];
+            const b = [px + post.lean[0] * (hr + 0.35) + inX * inset, f.hd + hr + sag + endB, py + post.lean[1] * (hr + 0.35) + inY * inset];
             const mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])];
             const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             timberRails.push(boxAlong(mid, d, [Math.hypot(...d) + 0.12, 0.1, 0.032]), rand());
@@ -494,7 +544,6 @@ export function buildTrailGeometry(route, heightAt, spec, seed = 5) {
   // ---------------------------------------------------------------- stones (v10)
   // Loose limestone: along the verges, more of it lower down where the path is steep and dirt,
   // the odd one on a tread, a little debris on the concrete. Mostly small, half buried.
-  const stones = instances();
   for (let q = 0.3; q < R.length - 0.3; q += 0.2) {
     const sec = kindAt(q), f = frame(q);
     const many = sec.kind === 'descent' ? 1 : sec.kind === 'ridge' ? 0.7 : 0.2;

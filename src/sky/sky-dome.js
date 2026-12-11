@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { SKY_PARS } from './atmosphere-glsl.js';
+import { COASTAL_LIGHT_PARS } from './coastal-light.js';
 
 const VERT = /* glsl */ `
 varying vec3 vDir;
@@ -27,6 +28,10 @@ ${SKY_PARS}
 uniform sampler2D uClouds;   // clouds at three-quarter resolution: rgb their light and haze, a what passes
 uniform float uHasClouds;
 uniform float uNight;
+#ifdef COASTAL_LIGHT
+uniform float uCoastStrength;
+${COASTAL_LIGHT_PARS}
+#endif
 // Stable world-space stars. Filtering keeps small stars from flickering as the camera
 // turns; the cloud transmittance below occludes them with the rest of the sky.
 float starHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -71,6 +76,9 @@ vec4 cloudsAt(vec2 uv) {
 void main() {
   vec3 d = normalize(vDir);
   vec3 col = skyRadiance(d);
+#ifdef COASTAL_LIGHT
+  if (uCoastStrength > 0.0) col += coastLightAt(gl_FragCoord.xy / uResolution, 640.0);
+#endif
   if (uNight > 0.5) col += stars(d);
   // The sun's disc, with limb darkening.
   float c = dot(d, uSunDir);
