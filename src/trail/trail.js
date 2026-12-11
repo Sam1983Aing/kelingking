@@ -31,6 +31,7 @@ varying vec3 vLocalN;     // and the normal in it
 varying vec3 vScale;      // the shape's size (m)
 varying mat3 vRot;        // its own axes in the world
 varying float vRand;
+varying float vFootCentre;
 varying float vWear;      // one weathering value per tread, shared by all its top vertices
 attribute vec4 aTrail;
 attribute float aRand;
@@ -40,7 +41,8 @@ ${AERIAL_VERT_PACKED}
 
 const VERT_BEGIN = /* glsl */ `
 vTrail = aTrail;
-vWear = aWear;
+vFootCentre = aWear >= 2.0 ? (floor(aWear) - 34.0) / 64.0 : 0.0;
+vWear = aWear >= 2.0 ? fract(aWear) / 0.98 : aWear;
 vLocalN = normal;
 #ifdef USE_INSTANCING
   vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
@@ -114,6 +116,7 @@ varying vec3 vLocalN;
 varying vec3 vScale;
 varying mat3 vRot;
 varying float vRand;
+varying float vFootCentre;
 varying float vWear;
 #define T_CONCRETE 0
 #define T_DIRT 1
@@ -207,7 +210,8 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
   // sides stained with soil.
   float kind = vTrail.z;
   float edge = smoothstep(0.55, 1.0, abs(vTrail.x));
-  float worn = (1.0 - edge) * ((kind < 0.5 || kind > 3.5) ? 1.0 : 0.0);
+  float shoe = 1.0 - smoothstep(0.10, 0.63 + 0.09 * vWear, abs(vTrail.x - vFootCentre));
+  float worn = kind < 0.5 ? shoe : (kind > 3.5 ? 1.0 - edge : 0.0);
   float n2 = fb(g * 0.21 + 3.0, 5.0, fp);
   // Dust and soil settle in broad, broken patches. The second scale interrupts each stain
   // so the scan does not read as one clean aggregate tile repeated on every going.
@@ -223,7 +227,8 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
     col = lin(vec3(0.60, 0.59, 0.56)) * (0.82 + 0.36 * n1) * (0.9 + 0.2 * n2);
     trRough = 0.88;
   }
-  col *= mix(1.0, 1.1, worn * 0.7);
+  col *= mix(1.0, 1.24, worn);
+  trNormal = normalize(mix(trNormal, N, worn * 0.31));
   col *= mix(vec3(1.0), vec3(0.78, 0.76, 0.72), edge * 0.8);
   col *= mix(vec3(1.0), vec3(0.42, 0.39, 0.35), grit * (0.62 + 0.30 * edge));
   col *= mix(vec3(0.84, 0.82, 0.79), vec3(1.07, 1.06, 1.04), clamp(vWear, 0.0, 1.0));
@@ -242,7 +247,7 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
     // is its front edge: chipped and grimy, rounded off, and so darker (the photo's lines).
     float fw = kind + 0.015 * (n2 - 0.5);
     float nose = 1.0 - smoothstep(0.012, 0.045, fw);
-    col *= mix(1.0, 0.5, nose);
+    col *= mix(1.0, mix(0.47, 0.88, shoe), nose);
     trSelf = min(trSelf, mix(1.0, 0.45, 1.0 - smoothstep(0.0, 0.02, fw)));
   }
   col *= 0.8;
@@ -256,7 +261,7 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
   float along = vTrail.y;
   float lower = smoothstep(uSections.y - 12.0, uSections.y + 25.0, along);
   float a = abs(vTrail.x);
-  float trod = 1.0 - smoothstep(0.3, 0.95, a);
+  float trod = 1.0 - smoothstep(0.09, 0.73 + 0.12 * vWear, abs(vTrail.x - vFootCentre));
   float n1 = fb(g * 0.9, 1.2, fp), n3 = fb(g * 0.13, 8.0, fp);
   float packed = smoothstep(0.38, 0.66, tn(g * 0.68 + vec2(13.2, 5.7)));
   float finer = smoothstep(0.46, 0.7, tn(g * 2.9 + vec2(8.1, 1.4)));
@@ -283,6 +288,10 @@ vec3 trailSurface(vec3 P, vec3 N, float fp) {
   vec3 earth = mix(lin(vec3(0.39, 0.35, 0.29)), lin(vec3(0.34, 0.30, 0.25)), lower)
     * (0.84 + 0.25 * n3);
   col = mix(col, earth, earthCover);
+  if (vTrail.z < 0.5) {
+    col *= mix(vec3(0.83, 0.78, 0.71), vec3(1.19, 1.12, 1.04), trod);
+    trRough = mix(trRough, 0.76, 0.60 * trod);
+  }
   col *= mix(vec3(1.0), vec3(0.79, 0.74, 0.68), finer * (0.08 + 0.12 * lower));
   col *= mix(0.92, 1.04, clamp(vWear, 0.0, 1.0));
   trNormal = normalize(mix(trNormal, N, earthCover * 0.38));
