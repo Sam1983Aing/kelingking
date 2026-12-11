@@ -3329,3 +3329,9 @@ The final blind judge identified coastal limestone in every view and preferred r
 Sam approved round 6 after about 54 minutes. The terrain now uses the running swash for pore drainage and a thin reflective film. Historic runup places shell fragments and torn fronds. At walking height, loose scours, real-scale grain and three barefoot paths give the sand scale. One angular wet edge came from filtering drying time before converting it to moisture. A black line seen from the viewpoint came from downward shading normals on flat sand. We corrected both on the ground.
 
 The final timesheet records 1 h 03 min. Round 6 won all seven blind comparisons and scored 6.5–7.5/10. The largest 24-trial slowdown was shoreBreak +17.1% against V34. Nine raw swash maps matched the cliff handoff. The seven official stills and 300-frame walk reported zero console errors. The user-approved handoff is tagged `polish-v35-s3`. [Detailed report and pairs](../v35/3-sand/REPORT.md)
+
+## V35 stage 4 · Sky, clouds and the far edge
+
+Sam approved round 5, scene commit `aad76f5`, after about 57 minutes on December 10. The clouds have wind-aligned crowns and the marcher takes shorter steps near thin edges. The surveyed coast extends beyond the former square boundary. The existing forest species bridge that boundary. Evening light passes through cliff and canopy shadows and fades as the camera turns away. The clifftop outline stayed exact, and the evening sun remained at bearing 280.07°, elevation 18.67°.
+
+The handoff records visual approval before the two-hour, six-round minimum. A sixth cloud-shading experiment was rendered separately and excluded from the handoff. The [stage report](../v35/4-sky/REPORT.md) contains the final blind scores, paired speed tests, timesheet and comparison film.

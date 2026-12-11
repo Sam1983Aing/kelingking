@@ -23,3 +23,7 @@ Sam approved the sixth sand round after about 54 minutes. For the filmed compari
 Start with the grazing pair. The ground samples the approved swash to distinguish a sheet of water, a brief reflective film, damp sand and dry loose sand. Computing moisture inside each swash cell before interpolating it softened a visible rectangular step. Then cut to the footprint camera and the walk. Show the sand grain up close and how it filters out from the stairs. Shells follow the surveyed high-water reach and sit on actual terrain triangles.
 
 The blind judge chose round 6 in all seven views, scoring 6.5 to 7.5 out of 10. The moving-camera ground sample registered at zero offset. The [stage report](../../v35/3-sand/REPORT.md) contains the recorded times, scores and the remaining rendering costs.
+
+## V35 stage 4 · Sky and distant island
+
+MengTo/Skills commit `05c9baf`, refreshed December 10, 2026. I used `3d-sky-background` for the shared atmosphere and distance falloff, step 4 of `ride-particles-and-clouds` for density and transmittance, and `3d-sky-rays` for evening visibility. The catalog contains no standalone cloud skill. `iterate-until-verified` and `workflow-score-to-target` supplied the comparison process. Sam approved round 5. Reproduce the seven cameras with `node tools/v35/shots.mjs 4-sky after`. The report records the score and frame time against V34.
