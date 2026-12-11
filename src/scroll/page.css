@@ -715,6 +715,13 @@ html.bare .loader__bar { background: rgba(243, 239, 230, 0.16); }
 .foot--scene { left: auto; right: var(--gutter); justify-content: flex-end; text-align: right; color: var(--cream-dim); text-shadow: var(--shadow); font-size: 9.5px; }
 .foot--scene p { color: var(--cream); }
 .foot--scene p span { color: var(--cream-dim); border-left-color: rgba(243, 239, 230, 0.36); }
+/* (It sits over the evening sea's glitter, so the credits get the same glass pill as the
+   lighting buttons to read on.) */
+.foot--scene { padding: 9px 18px; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 99px; background: rgba(18, 17, 14, 0.38); -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); text-shadow: none; }
+.foot--scene p span { color: var(--cream); }
+@media (max-width: 720px) {
+  .foot--scene { border-radius: 14px; padding: 9px 12px; }
+}
 @media (max-width: 720px) {
   .foot--scene { left: var(--gutter); right: var(--gutter); justify-content: center; text-align: center; font-size: 8.5px; }
 }
