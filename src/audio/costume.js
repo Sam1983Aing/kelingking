@@ -5,7 +5,7 @@
 // Sam's scroll-soundtrack skill (Chronos): one state per frame in, notes on the audio clock out.
 //
 //   follow(levels, t)   the continuous layers: the sea, the wind, the leaves, the rush of the flight
-//   play(event)         one-shots: a crash grain, the wash, a footstep, the swallow, an eagle
+//   play(event)         a wave landing (it joins the surf), the wash, a footstep, the swallow, an eagle
 
 export function createCostume(ctx, { seed = 7, only = null } = {}) {
   // One seeded generator, so an offline render is the same file every time.
@@ -13,7 +13,8 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   const rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const sr = ctx.sampleRate;
 
-  const noise = ctx.createBuffer(2, Math.round(sr * 4), sr);
+  // (Eleven seconds, so no loop of it is heard repeating in the surf's roar or its flutter.)
+  const noise = ctx.createBuffer(2, Math.round(sr * 11), sr);
   for (let c = 0; c < 2; c++) { const d = noise.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1; }
 
   // ---------------------------------------------------------------- master, space, groups
@@ -38,8 +39,9 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   space.connect(spaceRet).connect(master);
 
   const group = (name, v = 1) => { const g = ctx.createGain(); g.gain.value = !only || only.includes(name) ? v : 0; g.connect(master); return g; };
-  // (Sam, 11 Dec: the waves 25% softer than the first take, the crash and the wash.)
-  const G = { sea: group('sea'), crash: group('crash', 1.125), wash: group('wash', 0.75), wind: group('wind'), leaves: group('leaves'), steps: group('steps'), birds: group('birds') };
+  // (Sam, 11 Dec: the waves 25% softer than the first take. The surf's level is set so the sand
+  // is as loud as take 5, where that was measured.)
+  const G = { sea: group('sea'), crash: group('crash', 0.5), wash: group('wash', 0.75), wind: group('wind'), leaves: group('leaves'), steps: group('steps'), birds: group('birds') };
   const send = (name, v = 1) => { const g = ctx.createGain(); g.gain.value = !only || only.includes(name) ? v : 0; g.connect(space); return g; };
   // (Steps in open air: only a touch of the space, or they sound like a hallway.)
   const S = { crash: send('crash', 0.75), birds: send('birds'), steps: send('steps', 0.12) };
@@ -54,7 +56,7 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
     g.gain.exponentialRampToValueAtTime(Math.max(peak * 1e-4, 1e-6), t + attack + decay);
   };
   // (Looped, so a long one starting near the end of the noise wraps round instead of stopping.)
-  const burst = (t, dur, out) => { const n = ctx.createBufferSource(); n.buffer = noise; n.loop = true; n.connect(out); n.start(t, rnd() * 3.9, dur + 0.05); return n; };
+  const burst = (t, dur, out) => { const n = ctx.createBufferSource(); n.buffer = noise; n.loop = true; n.connect(out); n.start(t, rnd() * 10.5, dur + 0.05); return n; };
   const osc = (type, f, t0, t1, out) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.connect(out); o.start(t0); o.stop(t1); return o; };
   const pan = (v) => { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, v)); return p; };
   const set = (param, v, t, tc = 0.12) => param.setTargetAtTime(v, t, tc);
@@ -83,7 +85,58 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   const leafHp = filter('highpass', 2600, 0.6), leafBp = filter('bandpass', 5200, 0.45), leafG = gain();
   leafSrc.connect(leafHp).connect(leafBp).connect(leafG).connect(G.leaves);
 
+  // The surf (third version, Sam: "doesn't feel like a real wave"). The first two built a crash
+  // from hundreds of short bursts, one per stretch of the wave landing, each with a sharp start:
+  // it crackled like static. A breaking wave is one sound that swells: a deep roar that opens
+  // up as the lip comes down, a boom on the impact, then white water hissing on and churning
+  // (its loudness flutters, turbulence) and fizzing as it settles. So the impacts the page
+  // reports now drive one continuous voice, summed into a swell (surfLevel), and each wave
+  // gets one boom where it lands nearest you.
+  const surfSrc = loop(2.2);   // (stereo noise, so the roar is wide)
+  const roarLp1 = filter('lowpass', 500, 0.5), roarLp2 = filter('lowpass', 900, 0.5), roarG = gain(), surfPan = pan(0);
+  const rumbleLp = filter('lowpass', 110, 0.7), rumbleG = gain();
+  const foamHp = filter('highpass', 1700, 0.5), foamBp = filter('bandpass', 4200, 0.4), foamG = gain();
+  surfSrc.connect(roarLp1).connect(roarLp2).connect(roarG).connect(surfPan);
+  surfSrc.connect(rumbleLp).connect(rumbleG).connect(surfPan);
+  surfSrc.connect(foamHp).connect(foamBp).connect(foamG).connect(surfPan);
+  surfPan.connect(G.crash); surfPan.connect(S.crash);
+  // Turbulence: slow noise (under 7 Hz) shaking the roar's and the foam's loudness.
+  const flutterLp = filter('lowpass', 6.5, 0.6), flutterG = gain(), foamFlutterG = gain();
+  loop(3.1).connect(flutterLp);
+  flutterLp.connect(flutterG).connect(roarG.gain);
+  flutterLp.connect(foamFlutterG).connect(foamG.gain);
+  const impacts = [];
+  // How one stretch of wave landing adds to the swell (u seconds after it lands): the roar
+  // comes up in about a tenth of a second and dies over a second, the foam lags and lasts.
+  const roarShape = (u) => (u < 0 ? 0 : (1 - Math.exp(-u / 0.12)) * Math.exp(-u / 1.1));
+  const foamShape = (u) => (u < 0 ? 0 : (1 - Math.exp(-u / 0.35)) * Math.exp(-u / 2.4));
+  function surf(t, rise = 0) {
+    while (impacts.length && impacts[0].t < t - 8) impacts.shift();
+    let r = 0, f = 0, near = 0, p = 0;
+    const ta = t + 0.05;
+    for (const e of impacts) {
+      const a = e.level * roarShape(ta - e.t), b = e.level * foamShape(ta - e.t);
+      r += a; f += b; near += a * e.near; p += a * e.pan;
+    }
+    near = r > 1e-4 ? near / r : 0; p = r > 1e-4 ? p / r : 0;
+    // (Not squeezed flat: a wave and the lull after it stay apart. The rise is the water drawing
+    // up the face before it lands, a brightening rush.)
+    const up = 1 - Math.exp(-rise / 3);
+    const roar = 1 - Math.exp(-r / 6), foam = (1 - Math.exp(-f / 9)) * (0.35 + 0.65 * near);
+    const body = Math.max(roar, 0.55 * up);
+    const open = Math.max(roar, up) * (0.35 + 0.65 * near);
+    set(roarG.gain, 0.5 * body, t, 0.06);
+    set(flutterG.gain, 0.5 * body * 11, t, 0.08);
+    set(rumbleG.gain, 0.45 * roar * near, t, 0.06);
+    set(roarLp1.frequency, 380 + 3200 * open, t, 0.08);
+    set(roarLp2.frequency, 700 + 5600 * open, t, 0.08);
+    set(foamG.gain, 0.42 * foam + 0.12 * up * near, t, 0.1);
+    set(foamFlutterG.gain, (0.42 * foam + 0.12 * up * near) * 14, t, 0.1);
+    set(surfPan.pan, Math.max(-0.7, Math.min(0.7, 0.7 * p)), t, 0.2);
+  }
+
   function follow(L, t) {
+    surf(t, L.rise || 0);
     // (Sam, 11 Dec: the water 25% softer by the beach. bright is how close the sea is.)
     const near = 1 - 0.25 * L.bright;
     set(seaLowG.gain, 0.5 * L.sea * near, t, 0.25);
@@ -98,24 +151,36 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   }
 
   // ---------------------------------------------------------------- one-shots
-  // A crash grain: one stretch of a breaking wave landing. A wave peels along the cove over
-  // two or three seconds, so it arrives as a run of these, louder where it is closer.
+  // A short noise hit through a filter, and a scatter of tiny grains (stones, grit, bubbles).
+  const hit = (at, dur, type, f, q, peak, attack, decay, out) => {
+    const fl = filter(type, f, q), g = gain(); burst(at, dur, fl); fl.connect(g).connect(out);
+    env(g, at, peak, attack, decay);
+  };
+  const grains = (at, spread, n, fLo, fHi, peak, out) => {
+    for (let i = 0; i < n; i++) {
+      const gt = at + spread * rnd() ** 1.6;
+      hit(gt, 0.012, 'bandpass', fLo + (fHi - fLo) * rnd(), 1.5 + 2 * rnd(), peak * (0.35 + 0.65 * rnd()), 0.0008, 0.004 + 0.01 * rnd(), out);
+    }
+  };
+  // One stretch of a wave landing: it joins the swell, and the first strong one near you in each
+  // wave is that wave's boom.
+  let lastBoom = -1e9;
   function crash(t, level, dist, p) {
-    const out = pan(p); out.connect(G.crash); out.connect(S.crash);
     const near = 1 / (1 + dist / 25);
-    const lp = filter('lowpass', 700 + 5200 * near, 0.5), g = gain();
-    burst(t, 0.4 + 0.9 * level, lp); lp.connect(g).connect(out);
-    env(g, t, 0.8 * level, 0.012, 0.35 + 0.55 * level);
-    if (level > 0.22 && near > 0.25) {
-      // The weight of it: a low thump as the lip hits the water.
-      const tg = gain(), o = ctx.createOscillator(); o.type = 'sine';
-      o.frequency.setValueAtTime(78, t); o.frequency.exponentialRampToValueAtTime(36, t + 0.35);
-      o.connect(tg).connect(out); o.start(t); o.stop(t + 0.7);
-      env(tg, t, 0.55 * level * near, 0.008, 0.45);
-      // And the white water hissing on after it.
-      const hp = filter('highpass', 2300, 0.5), hg = gain();
-      burst(t, 2.6, hp); hp.connect(hg).connect(out);
-      env(hg, t, 0.16 * level * near, 0.25, 2.2);
+    impacts.push({ t, level, near, pan: p });
+    if (impacts.length > 1 && impacts[impacts.length - 2].t > t) impacts.sort((x, y) => x.t - y.t);
+    const k = level * near;
+    if (k > 0.1 && t - lastBoom > 2.2) { lastBoom = t; boom(t, Math.min(1, k * 2.2), near, p); }
+  }
+  function boom(t, k, near, p) {
+    const out = pan(0.6 * p); out.connect(G.crash); out.connect(S.crash);
+    hit(t, 1.3, 'lowpass', 150, 0.9, 0.95 * k, 0.035, 0.9, out);              // the weight
+    hit(t, 1.0, 'bandpass', 520, 0.6, 0.5 * k, 0.025, 0.65, out);              // the body
+    hit(t - 0.01, 0.3, 'highpass', 2600, 0.5, 0.12 * k * near, 0.006, 0.16, out); // the lip's slap
+    // Bubbles fizzing in the white water as it settles, thinning out.
+    for (let i = 0; i < 46; i++) {
+      const at = t + 0.25 + 2.8 * rnd() ** 1.7;
+      hit(at, 0.012, 'bandpass', 3500 + 5000 * rnd(), 3 + 3 * rnd(), (0.02 + 0.05 * rnd()) * k * near, 0.0008, 0.004 + 0.008 * rnd(), out);
     }
   }
 
@@ -142,16 +207,6 @@ export function createCostume(ctx, { seed = 7, only = null } = {}) {
   //   earth     a soft thud and a crunch of small stones that spreads under the foot
   //   logs      a short woody knock (resonant noise) with dirt on it
   //   sand      the foot sinking in, a hush, and the sand sliding off as it lifts
-  const hit = (at, dur, type, f, q, peak, attack, decay, out) => {
-    const fl = filter(type, f, q), g = gain(); burst(at, dur, fl); fl.connect(g).connect(out);
-    env(g, at, peak, attack, decay);
-  };
-  const grains = (at, spread, n, fLo, fHi, peak, out) => {
-    for (let i = 0; i < n; i++) {
-      const gt = at + spread * rnd() ** 1.6;
-      hit(gt, 0.012, 'bandpass', fLo + (fHi - fLo) * rnd(), 1.5 + 2 * rnd(), peak * (0.35 + 0.65 * rnd()), 0.0008, 0.004 + 0.01 * rnd(), out);
-    }
-  };
   function step(t, surface, level, up, knock, foot) {
     const v = level * (0.75 + 0.5 * rnd()) * (up ? 0.85 : 1), k = 0.9 + 0.2 * rnd();
     const roll = t + 0.07 + 0.04 * rnd();

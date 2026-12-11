@@ -85,10 +85,17 @@ export function createSound({ app, params, button }) {
   function crashes(data, simT, cam, out, events) {
     const { crest, stage } = data, n = Math.min(stage.length / 4, prevSt.length);
     const buckets = new Map();
+    let rise = 0;
     for (let i = 0; i < n; i++) {
       const st = stage[4 * i], live = stage[4 * i + 1], h = stage[4 * i + 3];
       const p = prevSt[i], pt = prevT[i];
       prevSt[i] = st; prevT[i] = simT;
+      // The wave rising before it lands: columns closing on their break, weighted like the crash.
+      if (live > 0.5 && st > 0.45 && st < 0.76 && st > p) {
+        const dx = crest[4 * i] - cam.position.x, dz = -crest[4 * i + 1] - cam.position.z;
+        const d = Math.hypot(dx, dz, cam.position.y);
+        rise += (Math.min(Math.max(h, 0), 3) / 1.5 / (1 + (d / 18) ** 1.8)) * ((st - 0.45) / 0.31) ** 2;
+      }
       if (st < 0.4) { armed[i] = 1; continue; }
       if (!armed[i] || live < 0.5 || p < 0 || simT <= pt) continue;
       const rate = (st - p) / (simT - pt);
@@ -113,6 +120,7 @@ export function createSound({ app, params, button }) {
       // (Columns landing together add up as energy, not amplitude: a hundred far ones are not one near one.)
       events.push({ type: 'crash', at: out(tc), level: Math.min(1.3, Math.sqrt(b.w2) * 1.15), dist: b.dist, pan: 0.6 * b.pan / b.w, simAt: tc });
     }
+    return rise;
   }
 
   function build(dt, cam, descent, tOut, snap) {
@@ -186,13 +194,13 @@ export function createSound({ app, params, button }) {
   }
 
   // ------------------------------------------------------------ per frame, from scroll.js
-  let pending = false, frameN = 0, liveSince = 0;
+  let pending = false, frameN = 0, liveSince = 0, liveRise = 0;
   function frame(dt, cam, descent, snap = false) {
     if (LOG) {
       logT += dt;
       const s = build(dt, cam, descent, logT, snap);
       const data = app.water.breaker?.mesh.visible ? app.water.breaker.readColumns() : null;
-      if (data) crashes(data, s.simT, app.camera, s.out, s.events);
+      s.levels.rise = data ? crashes(data, s.simT, app.camera, s.out, s.events) : 0;
       washes(s.events, cam.tau);
       log.push({ t: logT, levels: s.levels, events: s.events });
       return;
@@ -210,12 +218,13 @@ export function createSound({ app, params, button }) {
         if (!d || !(ctx && on)) return;
         const ev = [];
         const now = ctx.currentTime + 0.04, simNow = app.simTime, speed = app.timeCtl?.speed || 1;
-        crashes(d, simT, app.camera, (x) => Math.max(now, now + (x - simNow) / speed), ev);
+        liveRise = crashes(d, simT, app.camera, (x) => Math.max(now, now + (x - simNow) / speed), ev);
         washes(ev, cam.tau);
         if (now > liveSince + 0.5) for (const e of ev) costume.play({ ...e, t: e.at });
       }).catch(() => { pending = false; });
     }
     washes(s.events, cam.tau);
+    s.levels.rise = br?.mesh.visible ? liveRise : 0;
     costume.follow(s.levels, tOut);
     if (tOut > liveSince + 0.5) for (const e of s.events) costume.play({ ...e, t: Math.max(e.at, ctx.currentTime) });
   }
