@@ -15,7 +15,9 @@ function buildGrassYellow() {
   function vertex(point, n, col, joint=0, wx=0, wz=0, radius=0) {
     positions.push(point.x*0.001,point.y*0.001,point.z*0.001);
     normals.push(n.x,n.y,n.z); colors.push(col.r,col.g,col.b);
-    joints.push(joint); wingData.push(wx,wz,radius);
+    joints.push(joint);
+    if (Math.abs(joint)===1 || Math.abs(joint)===2) wingData.push(wx,wz,radius);
+    else wingData.push(point.x*.1,point.y*.1,point.z*.1);
     return joints.length-1;
   }
   function lobe(c, radius, color, segments=12, rings=7) {
@@ -66,10 +68,16 @@ function buildGrassYellow() {
   }
 
   // The outlines meet at the wing root. The hindwing sits behind and below the forewing.
-  const fore=[[.55,1.45],[3.9,5.8],[11.4,12.2],[18.3,16.4],[21.4,16.65],[22.3,14.2],
-    [21.5,10.2],[19.2,4.4],[15.9,-.7],[12.4,-3.9],[6.8,-2.8],[.55,-1.25]];
-  const hind=[[.55,.1],[5.4,2.1],[12.2,2.7],[16.6,.45],[17.3,-3.3],[15.0,-8.5],
-    [10.2,-12.6],[5.94,-14.1],[3.08,-12.9],[1.85,-9.6],[.55,-3.6]];
+  const fore=[[.55,1.45],[4.2,6.1],[11.65,12.9],[18.1,16.35],[21.45,16.75],[22.26,14.52],
+    [21.62,10.85],[20.2,7.05],[18.35,3.35],[15.15,-.80],[12.1,-3.47],[6.2,-2.56],[.55,-1.25]];
+  const hind=[[.55,.1],[5.4,2.1],[12.2,2.7],[16.2,.40],[17.25,-3.1],[15.9,-7.1],[13.5,-10.2],
+    [10.25,-12.8],[6.60,-14.05],[3.70,-13.1],[2.17,-10.5],[.55,-3.6]];
+  function camber(x,z,front) {
+    const span=THREE.MathUtils.clamp(x/23,0,1);
+    const sail=Math.sin(Math.PI*span);
+    const chord=(z-(front?6.0:-5.0))/14;
+    return sail*((front?1.42:1.13)-.86*chord*chord)+.036*z-.52*span*span;
+  }
   for(const s of [-1,1]) for(const isFore of [true,false]){
     const outline=isFore?fore:hind;
     const shape=new THREE.CatmullRomCurve3(outline.map(([x,z])=>v(x,0,z)),true);
@@ -80,8 +88,10 @@ function buildGrassYellow() {
       const r=layer/ringCount;
       for(let k=0;k<sides;k++){
         const p=center.clone().lerp(shape.getPoint(k/sides),r);
-        const crown=1.05*Math.sin(Math.PI*p.x/23)*(1-.46*r)-.030*p.z;
-        const n=v(-s*.11*Math.cos(Math.PI*p.x/23),1,.03).normalize();
+        const crown=camber(p.x,p.z,isFore);
+        const dx=(camber(p.x+.05,p.z,isFore)-camber(p.x-.05,p.z,isFore))*10;
+        const dz=(camber(p.x,p.z+.05,isFore)-camber(p.x,p.z-.05,isFore))*10;
+        const n=v(-s*dx,1,-dz).normalize();
         vertex(v(s*p.x,baseY+crown,p.z),n,col,joint,p.x/23,p.z/23,r);
         if(layer){
           const a=topo+(layer-1)*sides+k,b=topo+(layer-1)*sides+(k+1)%sides;
@@ -132,6 +142,7 @@ void main() {
 const fragmentShader=/* glsl */ `
 ${SKY_PARS}
 uniform vec3 uExtent;
+uniform float uIndividual, uContact;
 ${SUN_SHADOW_GLSL}
 varying vec3 vWing,vWorld,vNormal,vColor;
 varying float vKind;
@@ -141,29 +152,47 @@ float vein(vec2 p,vec2 a,vec2 b){
 }
 vec3 pigment(vec2 p,float r,bool fore,bool dorsal){
   float aa=max(length(fwidth(p)),.0025);
-  float speck=fract(sin(dot(floor(p*173.),vec2(17.53,61.27)))*19284.7);
-  float grain=(speck-.5)*.035*(1.-smoothstep(.003,.012,aa));
-  vec3 yellow=dorsal?vec3(.63,.51,.046):vec3(.60,.54,.135);
-  yellow+=vec3(.03,.027,.023)*(sin(7.*p.x+1.2)*.5+.5)+grain;
+  float detail=1.-smoothstep(.012,.04,aa);
+  vec2 cells=p*vec2(74.,61.);
+  cells.x+=.5*mod(floor(cells.y),2.);
+  float scale=fract(sin(dot(floor(cells),vec2(17.53,61.27)))*19284.7);
+  float dust=(scale-.5)*.048*detail;
+  float bloom=.5+.5*sin(12.2*p.x+3.8*p.y+uIndividual)*sin(5.1*p.x-13.4*p.y);
+  vec3 yellow=dorsal?mix(vec3(.584,.478,.052),vec3(.651,.564,.099),uIndividual):
+                     mix(vec3(.574,.530,.157),vec3(.652,.594,.218),uIndividual);
+  yellow+=vec3(.033,.026,.007)*(bloom-.5)+dust;
+  yellow*=.89+.11*smoothstep(.015,.37,length(p));
   if(dorsal) {
-    // Two scallops in the inner margin of the common grass yellow's dark forewing apex.
-    float edge=fore?p.x+.26*p.y-.90+.041*sin(23.*p.y+1.1)+.019*sin(43.*p.y):r-.962;
-    if(fore)edge=max(edge,r-.989);
-    yellow=mix(yellow,vec3(.031,.027,.019),smoothstep(-aa,aa,edge));
+    // Melanin reaches the margin between the veins in the forewing's apical patch.
+    float scallops=.026*sin(24.*p.y+.6)+.017*sin(49.*p.y+.4);
+    float edge=fore?p.x+.23*p.y-.87+.038*uIndividual+scallops:r-.972+.009*sin(26.*p.y);
+    float soot=smoothstep(-.014-aa,.011+aa,edge+dust*.12);
+    vec3 charcoal=mix(vec3(.024,.022,.018),vec3(.066,.052,.035),.42*bloom+.38*smoothstep(.78,.99,r));
+    yellow=mix(yellow,charcoal,soot);
+    // A fine cream fringe catches light past the dark apical scales.
+    yellow=mix(yellow,vec3(.545,.489,.249),.60*smoothstep(.976-aa*.3,1.+aa*.3,r));
   } else {
-    float spot=length((p-vec2(.44,fore?.17:-.22))*vec2(1.,1.5));
-    float small=length((p-vec2(.62,fore?.22:-.28))*vec2(1.6,1.));
-    yellow=mix(yellow,vec3(.20,.163,.065),.63*(1.-smoothstep(.008-aa,.011+aa,min(spot,small))));
-    yellow*=1.-.19*smoothstep(.91,1.,r);
+    // The two russet discal marks on the underside have pale centres.
+    vec2 s1=(p-vec2(.426+.01*uIndividual,fore?.195:-.213))*vec2(1.,1.50);
+    vec2 s2=(p-vec2(.523,fore?.242:-.264))*vec2(1.60,.96);
+    float rings=min(abs(length(s1)-.016),abs(length(s2)-.010));
+    yellow=mix(yellow,vec3(.242,.149,.055),.62*(1.-smoothstep(.003,.006+aa,rings))*(1.-smoothstep(.018,.06,aa)));
+    float hem=fore?smoothstep(.81,1.05,p.x+.19*p.y):smoothstep(.84,1.,r);
+    yellow*=1.-.09*hem;
   }
-  vec2 fork=fore?vec2(.41,.20):vec2(.32,-.21);
-  float d=vein(p,vec2(.038,.018),fork);
-  for(int j=0;j<5;j++){
-    float f=float(j)*.25;
-    vec2 end=fore?vec2(.61+.35*f,-.105+.82*f):vec2(.23+.50*f,-.562+.46*f);
-    d=min(d,vein(p,mix(fork,vec2(.1,0.),.48*abs(2.*f-1.)),end));
+  vec2 cellA=fore?vec2(.43,.256):vec2(.337,-.084);
+  vec2 cellB=fore?vec2(.42,.093):vec2(.283,-.249);
+  float d=min(vein(p,vec2(.038,.018),cellA),vein(p,vec2(.065,-.026),cellB));
+  d=min(d,vein(p,cellA,cellB));
+  for(int j=0;j<4;j++){
+    float f=float(j)/3.;
+    vec2 origin=mix(cellB,cellA,f);
+    vec2 end=fore?vec2(.585+.34*f,-.105+.76*f):vec2(.235+.48*f,-.572+.46*f);
+    vec2 elbow=mix(origin,end,.49)+vec2(.012,.013);
+    d=min(d,min(vein(p,origin,elbow),vein(p,elbow,end)));
   }
-  yellow*=1.-.16*(1.-smoothstep(.002,.004+aa,d))*(1.-smoothstep(.025,.09,aa));
+  float veinShade=(1.-smoothstep(.0013,.003+aa,d))*(1.-smoothstep(.018,.065,aa));
+  yellow*=1.-(dorsal?.085:.115)*veinShade;
   return yellow;
 }
 void main(){
@@ -172,7 +201,18 @@ void main(){
   vec3 albedo=wing?pigment(vWing.xy,vWing.z,vKind<1.5,front):vColor;
   float nl=dot(uSunDir,n),shadow=bakedShadow(vWorld,0.0);
   vec3 irr=skyIrradiance(n)+uSunIrr*shadow*max(nl,0.);
-  if(wing)irr+=.23*(skyIrradiance(-n)+uSunIrr*shadow*max(-nl,0.));
+  if(wing) {
+    float translucent=.25+.18*smoothstep(.15,.82,vWing.x);
+    irr+=translucent*(skyIrradiance(-n)+uSunIrr*shadow*max(-nl,0.));
+  } else {
+    float abdomen=1.-smoothstep(-.16,-.04,vWing.z);
+    albedo*=1.-abdomen*.10*pow(.5+.5*cos(47.*vWing.z),6.);
+    // The lower feet and belly take less skylight when the animal is resting against the leaf.
+    float contact=uContact*(1.-smoothstep(0.,.31,vWing.y));
+    irr*=1.-.33*contact;
+    vec3 halfDir=normalize(uSunDir+normalize(cameraPosition-vWorld));
+    albedo+=vec3(.044,.039,.026)*pow(max(0.,dot(n,halfDir)),22.)*shadow;
+  }
   gl_FragColor=vec4(albedo*irr*.31831,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -200,7 +240,8 @@ export function createButterflies(hf,plants) {
   for(let i=0;i<sites.length;i++){
     const site=sites[i], anchor=findPerch(hf,plants,site.target);
     if(!anchor)continue;
-    const uniforms={...plants.uniforms,...anchor.uniforms,uContact:{value:1},uAngles:{value:new THREE.Vector2()}};
+    const uniforms={...plants.uniforms,...anchor.uniforms,uContact:{value:1},uAngles:{value:new THREE.Vector2()},
+      uIndividual:{value:i}};
     const material=new THREE.ShaderMaterial({uniforms,vertexShader,fragmentShader,vertexColors:true,side:THREE.DoubleSide});
     const mesh=new THREE.Mesh(geometry,material);
     mesh.name='Common grass yellow '+(i+1);

@@ -56,6 +56,7 @@ import { createTrail } from './trail/trail.js';
 import { createCoastalFlight } from './life/coastal-flight.js';
 import { createRailSwallow } from './life/rail-swallow.js';
 import { createButterflies } from './life/butterflies.js';
+import { attachPerchShadows } from './life/butterfly-shadow.js';
 import { decodeBake } from './terrain/bake-format.js';
 
 // Where the assets are (v11): next to the page, or, in the standalone build, on the CDN it sets
@@ -254,7 +255,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
       butterflies = null;
     }
     if (!hf?.trail || !plants || hidden.has('life') || hidden.has('plants')) return;
-    butterflies = createButterflies(hf, plants);
+    butterflies = attachPerchShadows(createButterflies(hf, plants), hf, plants);
     scene.add(butterflies.group);
   }
 
