@@ -43,7 +43,10 @@ export function createWalkFacing() {
     if (elapsed < turnSeconds) {
       const remaining = 1 - smooth(elapsed / turnSeconds);
       pose.yaw += yawOffset * remaining;
-      pose.pitch += pitchOffset * remaining;
+      // Look across first. The change in elevation follows the head as it finds
+      // the grade of the next few steps.
+      const pitchProgress = Math.max(0, (elapsed - .09) / (turnSeconds - .09));
+      pose.pitch += pitchOffset * (1 - smooth(pitchProgress));
     }
     lastYaw = pose.yaw;
     lastPitch = pose.pitch;

@@ -311,7 +311,15 @@ export function buildDescent({ walk, groundAt, shots, eye = 1.6, view = { aspect
     const east = ahead[0] - from[0], north = ahead[1] - from[1];
     const distance = Math.hypot(east, north);
     const grade = Math.atan2(ahead[2] - from[2], distance) / R;
-    return { yaw: Math.atan2(east, north) / R, pitch: Math.max(-24, Math.min(29, grade * .6 - 6)) };
+    const yaw = Math.atan2(east, north) / R;
+    const pitch = Math.max(-24, Math.min(29, grade * .6 - 6));
+    // The path opens onto the viewpoint. Settle on its seaward composition during
+    // the last five metres so the guided flight can pick up its exact starting gaze.
+    const walkWeight = smoother01(w / 5);
+    return {
+      yaw: vp.yaw + wrap(yaw - vp.yaw) * walkWeight,
+      pitch: vp.pitch + (pitch - vp.pitch) * walkWeight,
+    };
   }
   // tau for a distance walked (the inverse of wAt).
   function tauAtW(w) {
