@@ -304,10 +304,18 @@ export function buildDescent({ walk, groundAt, shots, eye = 1.6, view = { aspect
     return { ...p, yaw: a[1] + wrap(b[1] - a[1]) * u,
       pitch: a[2] + (b[2] - a[2]) * u, fov: a[3] + (b[3] - a[3]) * u };
   }
-  // On the climb, look toward the next stretch of the same walking line.
+  // The tread meshes use the unrounded trail line. The older, wide camera
+  // smoothing cuts inside tight switchbacks, enough to cross a rail on ascent.
+  function treadCentre(w) {
+    const f = Math.min(Math.max(w / DW, 0), n - 1.0001);
+    const i = Math.floor(f), u = f - i;
+    return [X[i] + (X[i + 1] - X[i]) * u, Y[i] + (Y[i + 1] - Y[i]) * u,
+      Z[i] + (Z[i + 1] - Z[i]) * u];
+  }
+
   function uphillLook(w) {
-    const from = walkPose(Math.min(W.end, Math.max(1, w))).pos;
-    const ahead = walkPose(Math.max(0, w - 3.5)).pos;
+    const from = treadCentre(Math.max(1, w));
+    const ahead = treadCentre(Math.max(0, w - 3.5));
     const east = ahead[0] - from[0], north = ahead[1] - from[1];
     const distance = Math.hypot(east, north);
     const grade = Math.atan2(ahead[2] - from[2], distance) / R;
@@ -326,7 +334,7 @@ export function buildDescent({ walk, groundAt, shots, eye = 1.6, view = { aspect
     for (let k = 0; k < 4; k++) if (w <= bounds[k + 1]) return 1 + k + (costAt(w) - cBounds[k]) / (cBounds[k + 1] - cBounds[k]);
     return 5;
   }
-  return { poseAt, uphillLook, wAt, tauAtW, W, total: W.end, stairsTau: tauAtW(W.stairs), startHeight: D0 };
+  return { poseAt, uphillLook, treadCentre, wAt, tauAtW, W, total: W.end, stairsTau: tauAtW(W.stairs), startHeight: D0 };
 }
 
 // The greatest height (up to `most`) from which a picture straight down, turned to START_YAW,
