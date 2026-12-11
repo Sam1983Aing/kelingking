@@ -116,11 +116,30 @@ function makeWeather(p) {
     r = Math.max(r, rMin);
     const k = Math.min(Math.max((r - 0.3) / 0.2, 0), 1);
     h = Math.min(h, r * (1.0 + 5.0 * k * k * (3 - 2 * k)) / layerKm);
-    if (active) blob(cx, cy, r, h);
+    // A trade-wind cloud grows several bubbling heads along one shared condensation
+    // shelf. Their prevailing axis follows the wind, while site-scale turning and
+    // different updraft strengths keep adjacent clouds from making identical caps.
+    const phase = 0.5 + 0.5 * Math.sin(cx * 3.73 + cy * 2.19);
+    const lift = 0.5 + 0.5 * Math.sin(cx * 5.13 - cy * 1.37);
+    const axis = (p.windHeading - 90) * Math.PI / 180 + (phase - 0.5) * 1.25;
+    const ex = Math.cos(axis), ez = Math.sin(axis);
+    const span = r * (1.18 + 0.72 * phase);
+    const core = h * (0.37 + 0.16 * lift);
+    const peak = h * (0.77 + 0.33 * lift);
+    if (active) {
+      for (let j = -1; j <= 1; j++) {
+        const along = j * span * 0.43;
+        blob(cx + ex * along, cy + ez * along, r * (0.73 - 0.07 * Math.abs(j)), core, peak);
+      }
+    }
     for (let t = 0; t < n; t++) {
-      const a = rand() * Math.PI * 2, d = r * (0.3 + 0.55 * rand());
-      const radius = r * (0.3 + 0.35 * rand()), height = h * (0.45 + 0.5 * rand());
-      if (active) blob(cx + Math.cos(a) * d, cy + Math.sin(a) * d, radius, height, h);
+      // Keep the four random draws per turret, preserving every weather site.
+      const a = rand(), side = rand() - 0.5, breadth = rand(), strength = rand();
+      const along = (2 * a - 1) * span;
+      const across = side * 0.76 * r;
+      const radius = r * (0.31 + 0.38 * breadth);
+      const height = peak * (0.46 + 0.55 * strength) * (0.78 + 0.22 * a);
+      if (active) blob(cx + ex * along - ez * across, cy + ez * along + ex * across, radius, height, peak);
     }
   };
   const cell = 1.2;                       // km between cloud sites
@@ -333,7 +352,8 @@ vec4 cloudWeather(vec2 xz) {
   // The island heats the air and grows the big cumulus; out over the open sea the trade
   // cumulus stay small and scattered (the photos' horizon: a thin band of small puffs).
   float open = smoothstep(6.0, 30.0, r);
-  w.ga *= 1.0 - 0.82 * open;
+  float vigor = smoothstep(0.27, 0.83, w.a);
+  w.ga *= 1.0 - mix(0.88, 0.66, vigor) * open;
   w.r *= 1.0 - 0.62 * open;
   // The bank: sheets that fill in 25 to 60 km out, where they pile up along the horizon.
   float bank = smoothstep(25.0, 60.0, r) * uCloudBank.x;
@@ -731,7 +751,7 @@ export function createClouds(renderer, atmosphere, opts = {}) {
   };
   let weatherKey = '';
   function applyParams() {
-    const key = `${params.coverage}|${params.period}|${params.seed}`;
+    const key = `${params.coverage}|${params.period}|${params.seed}|${params.windHeading}`;
     if (key !== weatherKey) {
       weatherKey = key;
       uniforms.uWeather.value?.dispose();
