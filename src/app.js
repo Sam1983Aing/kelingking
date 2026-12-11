@@ -38,6 +38,7 @@
 import * as THREE from 'three';
 import { defaultLayout } from './terrain/layout.js';
 import { createTerrain, sample } from './terrain/terrain-mesh.js';
+import { createFarLand } from './terrain/far-land.js';
 import { createWater } from './water/water.js';
 import { createAtmosphere } from './sky/atmosphere.js';
 import { createSkyDome } from './sky/sky-dome.js';
@@ -202,6 +203,8 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   terrain.uniforms.uRockfallDepth = { value: cliffShadow.loose.depth };
   terrain.uniforms.uRockfallMatrix = { value: cliffShadow.loose.matrix };
   scene.add(terrain.mesh);
+  const farLand = createFarLand(lightUniforms, grade.uniforms, terrain.uniforms);
+  terrain.mesh.add(farLand.mesh);
   const strandline = createStrandline(lightUniforms, grade.uniforms, cliffShadow);
   terrain.mesh.add(strandline.group);
   if (params.get('bounce') === '0') terrain.uniforms.uBounceAlb.value.forEach((v) => v.set(0, 0, 0));
@@ -315,6 +318,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     if (data.id !== genId) return;
     hf = data;
     terrain.update(hf);
+    farLand.update(hf, layout);
     strandline.update(hf, layout.beach, water.uniforms.uRunup.value);
     const tex = new THREE.DataTexture(hf.water, hf.N, hf.N, THREE.RGBAFormat, THREE.HalfFloatType);
     tex.minFilter = THREE.LinearFilter;
@@ -450,7 +454,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
   }
 
   return {
-    THREE, params, state, layout, renderer, scene, camera, terrain, water, trail, sky, skyDome, atmosphere, grade, clouds, sunShadow,
+    THREE, params, state, layout, renderer, scene, camera, terrain, farLand, water, trail, sky, skyDome, atmosphere, grade, clouds, sunShadow,
     timeCtl, governor, hidden, on, groundAt, setPose, setSize, renderFrame, frame, advance, placeSun, relight, regenerate,
     regenerateSoon, terrainCloudShadows,
     get plants() { return plants; },
