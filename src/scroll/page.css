@@ -727,3 +727,22 @@ html.bare .loader__bar { background: rgba(243, 239, 230, 0.16); }
 @media (max-width: 720px) {
   .foot--scene { left: var(--gutter); right: var(--gutter); justify-content: center; text-align: center; font-size: 8.5px; }
 }
+
+/* ------------------------------------------------------------ v35 stage 8 in V36: the Sound switch */
+/* In the top bar, at the right, on the same smoked glass as the light bar: the scene controls
+   only come up on the beach, and the sound belongs to the whole walk. Only in the scene, like
+   the height and the clock, so nothing is written round the card. */
+.hud .sound-toggle { order: 3; display: none; align-items: center; gap: 8px; box-sizing: border-box; height: 38px; margin: 0; padding: 0 16px 0 13px; pointer-events: auto; cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 99px; background: rgba(18, 17, 14, 0.44); -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); color: rgba(243, 239, 230, 0.9); font: 500 11px/1 var(--sans); letter-spacing: 0.16em; text-transform: uppercase; text-shadow: none; transition: color 0.4s var(--ease), background 0.4s var(--ease); }
+.in-scene .hud .sound-toggle { display: flex; }
+.sound-toggle svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.sound-toggle .spk { fill: currentColor; stroke: none; }
+.sound-toggle .on { display: none; }
+.hud .sound-toggle:hover { color: #fff; background: rgba(40, 38, 33, 0.5); }
+.hud .sound-toggle[aria-pressed="true"] { color: var(--ink); background: var(--cream); border-color: var(--cream); }
+.sound-toggle[aria-pressed="true"] .on { display: block; }
+.sound-toggle[aria-pressed="true"] .off { display: none; }
+.sound-toggle:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
+@media (max-width: 720px) {
+  .hud .sound-toggle { width: 38px; padding: 0; justify-content: center; }
+  .sound-toggle span { display: none; }
+}

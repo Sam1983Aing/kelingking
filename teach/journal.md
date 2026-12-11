@@ -39,3 +39,9 @@ The MengTo catalog refresh returned commit `05c9baf` with 285 skills. We ran the
 The refreshed MengTo catalog was at `05c9baf`. Animate Procedural Birds supplied the shoulder and wrist phases, foot-space pivot and separately moving head and tail. Perching Butterfly supplied the four flight phases and a wing hinge at the thorax. Its support is the actual animated triangle in the naupaka shrub. Iterate Until Verified and Workflow Score to Target guided the comparison and review.
 
 Run `node tools/v35/shots.mjs 6-life after` for the four fixed cameras and two motion clips. The close views in the stage report examine the sloped bamboo rim and the six-point leaf contact. The first trial of the swallow’s approach crossed the hillside. The corrected path was sampled on the two terrain resolutions before handoff.
+
+## V35 stage 7 · A camera that climbs the stairs
+
+The refreshed MengTo Skills catalog at commit `05c9baf` contained 285 skills. 3D Virtual Tour supplied the shared camera controller and route handoff. Block First-Person Camera Motion supplied the head turn ahead of the pitch adjustment. Iterate Until Verified and Workflow Score to Target guided the matched renders and independent review.
+
+The descent takes a rounded line through switchbacks. From the opposite direction at 40 m this carried the camera over the verge. The uphill eye now follows the same underlying line that locates the treads, and the gaze tracks the next 1.5 m of steps with up to three degrees of anticipation. The head settles onto the viewpoint composition over the last five metres. Test with `node tools/descent.mjs` and `node tools/v35/shots.mjs 7-walk-back after`. [Matched evening frames](../../v35/7-walk-back/checks/round-4/evening-bend/38-40-42m-pairs.jpg)
