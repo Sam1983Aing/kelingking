@@ -15,3 +15,11 @@ Sam approved the ninth cliff round after about 1 hour 47 minutes. The refreshed 
 Use the contact shot for the first demonstration. In V34 the lowest bed meets a blue strip on the sand. Ray tests showed that a real overhang shades that strip. Cutting the face, banking the sand and seating fallen slabs in front of it changed the contact without moving the headland outline. The original rock scans cover three physical scales. Keeping the colour, normal and roughness maps together on those scales removed the repeated dark wedge on the southern wall.
 
 Then show the islet from above. The blind judge identified pale coastal limestone in all eight final views and preferred round 9 in all eight. The south wall scored 4.5 out of 10 because of its sharp triangular foot. Both protected land outlines and all eleven water and route fields matched V34 exactly. The [stage report](../../v35/2-cliff/REPORT.md) includes the nine round commits, recorded time, judge observations and frame times.
+
+## December 10, 2026 · Sand that records the last wave
+
+Sam approved the sixth sand round after about 54 minutes. For the filmed comparison we used MengTo’s `texture-3d-game-landscapes` and `3d-high-resolution-textures` at `05c9baf`. The capture and scoring loop followed `iterate-until-verified` and `workflow-score-to-target`.
+
+Start with the grazing pair. The ground samples the approved swash to distinguish a sheet of water, a brief reflective film, damp sand and dry loose sand. Computing moisture inside each swash cell before interpolating it softened a visible rectangular step. Then cut to the footprint camera and the walk. Show the sand grain up close and how it filters out from the stairs. Shells follow the surveyed high-water reach and sit on actual terrain triangles.
+
+The blind judge chose round 6 in all seven views, scoring 6.5 to 7.5 out of 10. The moving-camera ground sample registered at zero offset. The [stage report](../../v35/3-sand/REPORT.md) contains the recorded times, scores and the remaining rendering costs.
