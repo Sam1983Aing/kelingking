@@ -174,6 +174,13 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
     atmosphere.setWhiteBalanceSun(new THREE.Vector3(Math.cos(pe) * Math.sin(pa), Math.sin(pe), -Math.cos(pe) * Math.cos(pa)));
     sun.position.set(t.x + d * Math.cos(el) * Math.sin(az), d * Math.sin(el), t.z - d * Math.cos(el) * Math.cos(az));
     atmosphere.setSun(sun.position.clone().sub(t));
+    const skyMaterial = skyDome.material;
+    const useCoastalLight = atmosphere.lowSunWeight() > 0;
+    if (useCoastalLight !== Boolean(skyMaterial.defines.COASTAL_LIGHT)) {
+      if (useCoastalLight) skyMaterial.defines.COASTAL_LIGHT = 1;
+      else delete skyMaterial.defines.COASTAL_LIGHT;
+      skyMaterial.needsUpdate = true;
+    }
     relight();
     shadowDirty = true;
   }
@@ -443,6 +450,7 @@ export function createApp({ params, capture = false, keepBuffer = false, maxPixe
       shadowDirty = false;
       cliffShadow.update(terrain.mesh.geometry, water.uniforms.uSunDir.value);
       water.uniforms.uSunShadow.value = sunShadow.bake(water.uniforms.uData.value, hf.extent, water.uniforms.uSunDir.value, hf.N);
+      atmosphere.setCoastShadow(water.uniforms.uData.value, sunShadow.texture, hf.extent);
     }
   }
   function frame(dt, beforeRender) {

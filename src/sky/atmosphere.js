@@ -13,6 +13,7 @@
 //   relight()      when the sun or the air changes: sun colour, sky light, white balance
 
 import * as THREE from 'three';
+import { COASTAL_LIGHT_FRAG } from './coastal-light.js';
 import {
   LUT_VERT, TRANSMITTANCE_FRAG, MULTISCAT_FRAG, SKYVIEW_FRAG, AERIAL_FRAG,
 } from './atmosphere-glsl.js';
@@ -74,6 +75,11 @@ export function createAtmosphere(renderer, opts = {}) {
     uSkyViewLUT: { value: null },
     uAerialLUT: { value: null },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uCoastLight: { value: null },
+    uCoastData: { value: null },
+    uCoastShadow: { value: null },
+    uCoastExtent: { value: new THREE.Vector3() },
+    uCoastStrength: { value: 0 },
     uSunDirW: null,   // alias, filled in below
     uSunE: { value: new THREE.Vector3(SOLAR_KLUX, SOLAR_KLUX, SOLAR_KLUX) },
     uSunIrr: { value: new THREE.Color(100, 100, 100) },
@@ -136,6 +142,15 @@ export function createAtmosphere(renderer, opts = {}) {
     skyView: pass(SKYVIEW_FRAG),
     aerial: pass(AERIAL_FRAG),
   };
+  const coastPass = pass(COASTAL_LIGHT_FRAG);
+  const coastalAerial = pass(AERIAL_FRAG);
+  coastalAerial.defines = { COASTAL_LIGHT: 1 };
+  function lowSunWeight() {
+    const sun = uniforms.uSunDir.value;
+    const ease = THREE.MathUtils.smoothstep;
+    return ease(sourceStrength, 0.01, 0.25) * ease(sun.y, 0.025, 0.11)
+      * (1 - ease(sun.y, 0.32, 0.42)) * ease(-sun.x, 0.1, 0.65);
+  }
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   quad.frustumCulled = false;
   const quadScene = new THREE.Scene();
@@ -198,7 +213,18 @@ export function createAtmosphere(renderer, opts = {}) {
     const apKey = `${e.join()}|${ty}|${camera.aspect}|${key}`;
     if (apKey !== lastApKey) {
       lastApKey = apKey;
-      draw(materials.aerial, targets.aerial);
+      const strength = u.uCoastShadow.value && u.uCoastData.value
+        ? lowSunWeight() * THREE.MathUtils.smoothstep(fwd.dot(sd), 0.0, 0.40) : 0;
+      u.uCoastStrength.value = strength * 1.75 * params.seaHaze;
+      if (u.uCoastStrength.value > 0) {
+        // One near-field visibility integral shared across all depth slices and the sky.
+        targets.coastLight ??= rt(96, 56);
+        u.uCoastLight.value = targets.coastLight.texture;
+        draw(coastPass, targets.coastLight);
+        draw(coastalAerial, targets.aerial);
+      } else {
+        draw(materials.aerial, targets.aerial);
+      }
     }
   }
 
@@ -283,7 +309,13 @@ export function createAtmosphere(renderer, opts = {}) {
 
   return {
     params, uniforms, targets, sunIrradiance, sh, shSky,
-    precompute, update, relight,
+    precompute, update, relight, lowSunWeight,
+    setCoastShadow(data, shadow, extent) {
+      uniforms.uCoastData.value = data;
+      uniforms.uCoastShadow.value = shadow;
+      uniforms.uCoastExtent.value.set(extent.x0, extent.y0, extent.size);
+      lastApKey = '';
+    },
     get version() { return version; },
     setSource(strength = 1, color = [1, 1, 1]) { sourceStrength = strength; sourceColor = color.slice(); },
     setSun(dir) { uniforms.uSunDir.value.copy(dir).normalize(); },
