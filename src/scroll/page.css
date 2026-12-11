@@ -720,7 +720,9 @@ html.bare .loader__bar { background: rgba(243, 239, 230, 0.16); }
 .foot--scene { padding: 9px 18px; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 99px; background: rgba(18, 17, 14, 0.38); -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); text-shadow: none; }
 .foot--scene p span { color: var(--cream); }
 @media (max-width: 720px) {
-  .foot--scene { border-radius: 14px; padding: 9px 12px; }
+  /* (At the bottom of a phone it covered the last note's words. Up here, under the lighting
+     buttons and "Drag to look around", there is only sky.) */
+  .foot--scene { top: calc(max(18px, env(safe-area-inset-top)) + 44px + 10px + 94px); bottom: auto; border-radius: 14px; padding: 9px 12px; }
 }
 @media (max-width: 720px) {
   .foot--scene { left: var(--gutter); right: var(--gutter); justify-content: center; text-align: center; font-size: 8.5px; }
